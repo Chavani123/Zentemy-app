@@ -98,22 +98,27 @@ private fun GameCard(icon: ImageVector, title: String, subtitle: String, face: C
 /** Elegir categoría (o "Todos los temas") antes de jugar. */
 @Composable
 fun GameSetupScreen(kind: String, vm: YuhmuViewModel, onBack: () -> Unit, onPick: (String) -> Unit) {
-    YuhmuScaffold(when (kind) { "memorama" -> "Memorama"; "speak" -> "Repite la palabra"; else -> "Retos de vocabulario" }, onBack = onBack) { padding ->
+    val progress by vm.progress.collectAsState()
+    fun isCompleted(categoryId: String): Boolean = when (kind) {
+        "memorama" -> false // En Memorama el avance se muestra por dificultad, no por tema.
+        else -> "${kind}:$categoryId" in progress.completedGameSections
+    }
+    YuhmuScaffold(when (kind) { "memorama" -> "Memorama"; "speak" -> "Repite la palabra"; else -> "Retos de vocabulario" }, onBack = onBack, progress = progress) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Elige un tema", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink)
-            SetupRow(Icons.Filled.AutoAwesome, "Todos los temas", Brand.gold) { onPick("all") }
+            SetupRow(Icons.Filled.AutoAwesome, "Todos los temas", Brand.gold, isCompleted("all")) { onPick("all") }
             vm.content.categories.forEach { c ->
-                SetupRow(categoryIcon(c.icon), c.title, Brand.purpleMid) { onPick(c.id) }
+                SetupRow(categoryIcon(c.icon), c.title, Brand.purpleMid, isCompleted(c.id)) { onPick(c.id) }
             }
         }
     }
 }
 
 @Composable
-private fun SetupRow(icon: ImageVector, title: String, tint: Color, onClick: () -> Unit) {
+private fun SetupRow(icon: ImageVector, title: String, tint: Color, completed: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick).card(),
         verticalAlignment = Alignment.CenterVertically,
@@ -123,13 +128,19 @@ private fun SetupRow(icon: ImageVector, title: String, tint: Color, onClick: () 
             Icon(icon, contentDescription = null, tint = Color.White)
         }
         Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Brand.ink, modifier = Modifier.weight(1f))
-        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Brand.grayEdge)
+        if (completed) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Brand.greenDark, modifier = Modifier.size(18.dp))
+                Text("Completado", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Brand.greenDark)
+            }
+        } else Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Brand.grayEdge)
     }
 }
 
 /** Juego concreto: "memorama" o "challenge", sobre una categoría o "all". */
 @Composable
 fun GameScreen(kind: String, category: String, vm: YuhmuViewModel, onBack: () -> Unit) {
+    val progress by vm.progress.collectAsState()
     val words: List<Word> = remember(category) {
         if (category == "all") vm.content.allWords
         else vm.content.categories.first { it.id == category }.words
@@ -137,24 +148,31 @@ fun GameScreen(kind: String, category: String, vm: YuhmuViewModel, onBack: () ->
 
     when (kind) {
         "speak" -> {
-            SpeakGame(words, vm, onClose = onBack)
+            val sectionId = "speak:$category"
+            SpeakGame(words, vm, onClose = onBack, completionId = sectionId,
+                alreadyCompleted = sectionId in progress.completedGameSections)
         }
         "memorama" -> {
-            YuhmuScaffold("Memorama", onBack = onBack) { padding ->
-                MemoramaScreen(words, vm, onClose = onBack, modifier = Modifier.padding(padding).fillMaxSize())
+            YuhmuScaffold("Memorama", onBack = onBack, progress = progress) { padding ->
+                MemoramaScreen(words, vm, onClose = onBack, modifier = Modifier.padding(padding).fillMaxSize(),
+                    completionPrefix = "memorama:$category")
             }
         }
         else -> {
             val questions = remember(words) {
                 vm.content.makeLevelledQuestions(words, levelCount = 5, questionsPerLevel = 3)
             }
+            val sectionId = "challenge:$category"
+            val alreadyCompleted = sectionId in progress.completedGameSections
             FullScreen {
                 ChallengeScreen(
                     questions = questions,
                     audio = vm.audio,
                     showLevels = true,
                     questionsPerLevel = 3,
-                    onComplete = { vm.recordChallenge(it) },
+                    replayingCompletedLesson = alreadyCompleted,
+                    showLearningSupport = true,
+                    onComplete = { vm.completeGameSection(sectionId, it) },
                     onClose = onBack
                 )
             }
@@ -167,6 +185,7 @@ fun GameScreen(kind: String, category: String, vm: YuhmuViewModel, onBack: () ->
 /** Biblioteca de grabaciones; se accede desde Juegos, no desde el diccionario. */
 @Composable
 fun AudioLibraryScreen(vm: YuhmuViewModel, onBack: () -> Unit) {
+    val progress by vm.progress.collectAsState()
     var query by remember { mutableStateOf("") }
     val recordings = remember { vm.audio.getCatalog() }
     val filtered = remember(recordings, query) {
@@ -178,7 +197,7 @@ fun AudioLibraryScreen(vm: YuhmuViewModel, onBack: () -> Unit) {
         }
     }
 
-    YuhmuScaffold("Biblioteca de audios", onBack = onBack) { padding ->
+    YuhmuScaffold("Biblioteca de audios", onBack = onBack, progress = progress) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -269,7 +288,7 @@ fun NumberLessonsScreen(
         }
     }
 
-    YuhmuScaffold("Números en Yhụmụ", onBack = onBack) { padding ->
+    YuhmuScaffold("Números en Yhụmụ", onBack = onBack, progress = progress) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

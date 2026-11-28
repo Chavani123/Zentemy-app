@@ -61,6 +61,10 @@ class ContentRepository(context: Context, private val audio: AudioPlayer) {
         }
     }
 
+    /** Una pregunta de una palabra dentro de un nivel, con distractores del mismo vocabulario. */
+    fun makeLessonQuestion(word: Word, kind: QuestionKind, pool: List<Word>): Question =
+        question(word, kind, pool)
+
     /** Preguntas aleatorias para retos y juegos; LISTEN solo aparece si existe audio. */
     fun makeQuestions(words: List<Word>, count: Int): List<Question> {
         if (words.isEmpty() || count <= 0) return emptyList()
@@ -172,6 +176,6 @@ class ContentRepository(context: Context, private val audio: AudioPlayer) {
         // no una respuesta escrita dentro de la propia frase.
         val contextText = w.context?.replace("«${w.yuhmu}»", "________")
             ?.replace("«${w.spanish}»", "________")
-        return Question(w.id, kind, prompt, options.shuffled(), answer, contextText)
+        return Question(w.id, kind, prompt, options.shuffled(), answer, contextText, w)
     }
 }

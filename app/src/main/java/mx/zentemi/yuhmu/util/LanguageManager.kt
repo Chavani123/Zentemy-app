@@ -6,11 +6,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import java.util.Locale
 
 enum class AppLanguage(val code: String, val displayName: String, val flag: String) {
-    ES("es", "Español (Predeterminado)", "🇪🇸"),
+    ES("es-MX", "Español (México)", "🇲🇽"),
     EN("en", "English", "🇬🇧");
 
     companion object {
-        fun fromCode(code: String): AppLanguage = entries.firstOrNull { it.code == code } ?: ES
+        fun fromCode(code: String): AppLanguage = when (code.lowercase()) {
+            "es", "es-mx" -> ES // acepta la preferencia de idioma guardada por versiones anteriores
+            "en" -> EN
+            else -> ES
+        }
     }
 }
 
@@ -32,7 +36,7 @@ object LanguageManager {
 
     @Suppress("DEPRECATION")
     fun applyLocale(context: Context, language: AppLanguage) {
-        val locale = Locale(language.code)
+        val locale = Locale.forLanguageTag(language.code)
         Locale.setDefault(locale)
         val config = context.resources.configuration
         config.setLocale(locale)
@@ -63,7 +67,7 @@ private val STRINGS = mapOf(
 
     "app_language" to Pair("Idioma de la aplicación", "App Language"),
     "select_language" to Pair("Seleccionar idioma", "Select Language"),
-    "spanish_default" to Pair("Español (Predeterminado)", "Spanish (Default)"),
+    "spanish_default" to Pair("Español (México)", "Spanish (Mexico)"),
     "english" to Pair("Inglés", "English"),
     "app_settings" to Pair("Ajustes de la aplicación", "App Settings"),
 

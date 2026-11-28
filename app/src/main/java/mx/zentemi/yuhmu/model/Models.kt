@@ -42,7 +42,8 @@ data class Question(
     val prompt: String,
     val options: List<String>,
     val answer: String,
-    val context: String? = null
+    val context: String? = null,
+    val word: Word? = null
 )
 
 data class ChallengeResult(
@@ -51,14 +52,25 @@ data class ChallengeResult(
     val points: Int,
     val livesLeft: Int,
     val bestCombo: Int,
+    val mistakes: Int = 0,
+    val priorCorrect: Int = 0,
+    val previousBestStars: Int = 0,
+    val xpAward: Int? = null,
+    val coinsAward: Int = 0,
     val starsOverride: Int? = null
 ) {
     val ratio: Double get() = if (total == 0) 0.0 else correct.toDouble() / total
+    val accuracy: Double get() {
+        val successful = correct + priorCorrect
+        val attempts = successful + mistakes
+        return if (attempts == 0) 0.0 else successful.toDouble() / attempts
+    }
+    val earnedXP: Int get() = xpAward ?: points
     val stars: Int
         get() = starsOverride ?: when {
-            ratio >= 0.9 -> 3
-            ratio >= 0.7 -> 2
-            ratio >= 0.5 -> 1
+            accuracy >= 1.0 -> 3
+            accuracy >= 0.75 -> 2
+            accuracy >= 0.5 -> 1
             else -> 0
         }
 }

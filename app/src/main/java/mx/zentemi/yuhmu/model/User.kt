@@ -7,21 +7,22 @@ enum class AppCharacter(
     val id: String,
     val characterName: String,
     val title: String,
-    val drawableRes: Int
+    val drawableRes: Int,
+    val price: Int
 ) {
-    RABBIT("rabbit", "Conejo Sabio", "Sabio de la Sierra", R.drawable.avatar_rabbit),
-    JAR("jar", "Jarrito Yhụmụ", "Jarrito Tradicional", R.drawable.avatar_jar),
-    COLIBRI("colibri", "Colibrí Mensajero", "Colibrí Bordado", R.drawable.avatar_colibri),
-    CORN("corn", "Maíz Zentemi", "Maíz Morado", R.drawable.avatar_corn);
+    RABBIT("rabbit", "Conejo Sabio", "Sabio de la Sierra", R.drawable.avatar_rabbit, 180),
+    JAR("jar", "Jarrito Yhụmụ", "Jarrito Tradicional", R.drawable.avatar_jar, 0),
+    COLIBRI("colibri", "Colibrí Mensajero", "Colibrí Bordado", R.drawable.avatar_colibri, 320),
+    CORN("corn", "Maíz Zentemi", "Maíz Morado", R.drawable.avatar_corn, 260);
 
     companion object {
         fun fromId(id: String?): AppCharacter =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) || it.characterName.equals(id, ignoreCase = true) } ?: RABBIT
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) || it.characterName.equals(id, ignoreCase = true) } ?: JAR
     }
 }
 
 /** Avatares disponibles (se valida contra esta lista). */
-val AVATARS = AppCharacter.entries.map { it.id }
+val AVATARS = listOf(AppCharacter.JAR.id, AppCharacter.RABBIT.id, AppCharacter.CORN.id, AppCharacter.COLIBRI.id)
 
 /** Cuenta local. Nunca contiene hashes ni secretos. */
 data class User(

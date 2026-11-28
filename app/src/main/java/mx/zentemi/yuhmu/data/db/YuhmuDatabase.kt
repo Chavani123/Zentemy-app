@@ -32,10 +32,34 @@ class YuhmuDatabase private constructor(context: Context) :
                 )"""
             )
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE user_progress ADD COLUMN coins INTEGER NOT NULL DEFAULT 0 CHECK (coins >= 0)")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS lesson_attempts (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                lesson_id TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+                best_stars INTEGER NOT NULL DEFAULT 0 CHECK (best_stars BETWEEN 0 AND 3),
+                PRIMARY KEY (user_id, lesson_id))""")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS owned_skins (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                skin_id TEXT NOT NULL, PRIMARY KEY (user_id, skin_id))""")
+            db.execSQL("INSERT OR IGNORE INTO owned_skins(user_id, skin_id) SELECT id, 'jar' FROM users")
+            db.execSQL("INSERT OR IGNORE INTO owned_skins(user_id, skin_id) SELECT id, avatar FROM users WHERE avatar IN ('rabbit','jar','corn','colibri')")
+            db.execSQL("INSERT OR IGNORE INTO lesson_attempts(user_id, lesson_id, attempts, best_stars) SELECT user_id, lesson_id, 1, stars FROM lesson_progress")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS skipped_sections (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                section_id TEXT NOT NULL, skipped_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, section_id))""")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS completed_game_sections (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                section_id TEXT NOT NULL, completed_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, section_id))""")
+        }
     }
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 4
 
         @Volatile
         private var instance: YuhmuDatabase? = null
@@ -69,6 +93,7 @@ class YuhmuDatabase private constructor(context: Context) :
             """CREATE TABLE user_progress (
                 user_id            INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
                 points             INTEGER NOT NULL DEFAULT 0 CHECK (points >= 0),
+                coins              INTEGER NOT NULL DEFAULT 0 CHECK (coins >= 0),
                 streak             INTEGER NOT NULL DEFAULT 0 CHECK (streak >= 0),
                 best_streak        INTEGER NOT NULL DEFAULT 0 CHECK (best_streak >= 0),
                 last_active_day    TEXT,
@@ -90,6 +115,30 @@ class YuhmuDatabase private constructor(context: Context) :
                 lesson_id  TEXT    NOT NULL,
                 skipped_at INTEGER NOT NULL,
                 PRIMARY KEY (user_id, lesson_id)
+            )""",
+            """CREATE TABLE skipped_sections (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                section_id TEXT NOT NULL,
+                skipped_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, section_id)
+            )""",
+            """CREATE TABLE lesson_attempts (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                lesson_id TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                best_stars INTEGER NOT NULL DEFAULT 0 CHECK (best_stars BETWEEN 0 AND 3),
+                PRIMARY KEY (user_id, lesson_id)
+            )""",
+            """CREATE TABLE owned_skins (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                skin_id TEXT NOT NULL,
+                PRIMARY KEY (user_id, skin_id)
+            )""",
+            """CREATE TABLE completed_game_sections (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                section_id TEXT NOT NULL,
+                completed_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, section_id)
             )""",
             """CREATE TABLE learned_words (
                 user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

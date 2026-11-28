@@ -150,6 +150,7 @@ private fun MainFlow(user: User, auth: AuthViewModel, vm: YuhmuViewModel) {
             HomeScreen(
                 vm = vm,
                 onOpenLesson = { nav.navigate("lesson/$it") },
+                onOpenDaily = { nav.navigate(Routes.DAILY) },
                 bottomBar = { MainBottomBar(nav) }
             )
         }
@@ -185,6 +186,7 @@ private fun MainFlow(user: User, auth: AuthViewModel, vm: YuhmuViewModel) {
         }
         composable(Routes.CULTURE) {
             CultureScreen(
+                vm = vm,
                 bottomBar = { MainBottomBar(nav) },
                 onOpenDictionary = { nav.navigate(Routes.DICTIONARY) }
             )

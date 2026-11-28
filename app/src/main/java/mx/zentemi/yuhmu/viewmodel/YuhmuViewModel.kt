@@ -37,6 +37,10 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _language = MutableStateFlow(LanguageManager.getLanguage(app))
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
+    init { LanguageManager.applyLocale(app, _language.value) }
+    private val _pendingAchievementIDs = MutableStateFlow<List<String>>(emptyList())
+    val pendingAchievementIDs: StateFlow<List<String>> = _pendingAchievementIDs.asStateFlow()
+    fun clearPendingAchievements() { _pendingAchievementIDs.value = emptyList() }
 
     fun setLanguage(lang: AppLanguage) {
         LanguageManager.setLanguage(getApplication(), lang)
@@ -63,30 +67,33 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
         _progress.value = UserProgress()
     }
 
-    private fun update(transform: (UserProgress) -> UserProgress) {
+    private fun update(totalLessons: Int? = null, revealNewAchievements: Boolean = false, transform: (UserProgress) -> UserProgress) {
         val id = userId ?: return
-        val next = transform(_progress.value).withBadges()
+        val previous = _progress.value
+        val next = transform(previous).withBadges(totalLessons)
+        if (revealNewAchievements) _pendingAchievementIDs.value = next.badges.filter { it !in previous.badges }
         _progress.value = next
         viewModelScope.launch(Dispatchers.IO) { writeLock.withLock { repo.save(id, next) } }
     }
 
     fun skipLesson(lesson: Lesson) = update { it.afterSkippingLesson(lesson.id) }
 
-    fun completeLesson(lesson: Lesson, result: ChallengeResult) = update {
-        it.afterLesson(
-            lessonId = lesson.id,
-            wordIds = lesson.words.map { w -> w.id },
-            points = result.points,
-            stars = result.stars,
-            correct = result.correct,
-            total = result.total
-        )
+    fun skipSection(lesson: Lesson) = update {
+        it.afterSkippingLesson(lesson.id).copy(skippedSections = it.skippedSections + lesson.categoryId)
     }
 
-    fun completeDaily(result: ChallengeResult) = update { it.afterDaily(result.points) }
+    fun completeLesson(lesson: Lesson, result: ChallengeResult) = update(totalLessons = content.lessons.size, revealNewAchievements = true) {
+        it.afterLesson(lesson.id, lesson.categoryId, lesson.words.map { w -> w.id }, result)
+    }
+
+    fun completeDaily(result: ChallengeResult) = update { it.afterDaily(result) }
 
     fun recordChallenge(result: ChallengeResult) = update {
-        it.afterChallenge(result.points, result.correct, result.total)
+        it.afterChallenge(result)
+    }
+
+    fun completeGameSection(sectionId: String, result: ChallengeResult) = update {
+        it.afterGameSection(sectionId, result)
     }
 
     fun completeStory(storyId: String, points: Int) = update { it.afterStory(storyId, points) }
@@ -94,6 +101,15 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
     fun recordSpoken(points: Int = 5) = update { it.afterSpoken(points) }
 
     fun recordMemorama(points: Int, won: Boolean) = update { it.afterMemorama(points, won) }
+
+    fun storyXPReward(storyId: String, basePoints: Int): Int = if (storyId in _progress.value.storiesDone) basePoints / 3 else basePoints
+
+    fun purchaseSkin(character: mx.zentemi.yuhmu.model.AppCharacter): Boolean {
+        val p = _progress.value
+        if (character.id in p.ownedSkins || p.coins < character.price) return false
+        update { it.copy(coins = it.coins - character.price, ownedSkins = it.ownedSkins + character.id) }
+        return true
+    }
 
     override fun onCleared() {
         audio.release()

@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Timer
@@ -62,8 +63,17 @@ private data class MemoCard(
 
 /** Memorama con cinco dificultades, selección aleatoria de parejas y recompensas. */
 @Composable
-fun MemoramaScreen(words: List<Word>, vm: YuhmuViewModel, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    var pairs by remember { mutableStateOf<Int?>(null) }
+fun MemoramaScreen(
+    words: List<Word>,
+    vm: YuhmuViewModel,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    practiceOnly: Boolean = false,
+    onPracticeComplete: () -> Unit = {},
+    completionPrefix: String? = null
+) {
+    val progress by vm.progress.collectAsState()
+    var pairs by remember(words, practiceOnly) { mutableStateOf(if (practiceOnly) words.size else null) }
     val availablePairs = words.size
     val predefinedLevels = listOf(
         Triple(4, "Explorador", "4 parejas · para comenzar"),
@@ -85,15 +95,23 @@ fun MemoramaScreen(words: List<Word>, vm: YuhmuViewModel, onClose: () -> Unit, m
                 Text("Todavía no hay palabras para jugar en este tema.", color = Brand.gray, textAlign = TextAlign.Center)
             }
         } else {
-            DifficultyPicker(modifier, levels) { pairs = it }
+            DifficultyPicker(modifier, levels, completionPrefix, progress.completedGameSections) { pairs = it }
         }
         return
     }
-    Board(words, selectedPairs, vm, onClose, modifier)
+    val completionId = completionPrefix?.let { "$it:$selectedPairs" }
+    val alreadyCompleted = completionId != null && completionId in progress.completedGameSections
+    Board(words, selectedPairs, vm, onClose, modifier, practiceOnly, onPracticeComplete, completionId, alreadyCompleted)
 }
 
 @Composable
-private fun DifficultyPicker(modifier: Modifier, levels: List<Triple<Int, String, String>>, onPick: (Int) -> Unit) {
+private fun DifficultyPicker(
+    modifier: Modifier,
+    levels: List<Triple<Int, String, String>>,
+    completionPrefix: String? = null,
+    completedSections: Set<String> = emptySet(),
+    onPick: (Int) -> Unit
+) {
     val levelColors = listOf(
         Color(0xFF58CC02) to Color(0xFF46A302),
         Color(0xFF29B6F6) to Color(0xFF1687C2),
@@ -112,15 +130,35 @@ private fun DifficultyPicker(modifier: Modifier, levels: List<Triple<Int, String
             "Encuentra las parejas Yuhmu–Español. Las palabras cambian en cada partida.",
             fontSize = 14.sp, color = Brand.gray, textAlign = TextAlign.Center
         )
+        val allDifficultiesCompleted = completionPrefix != null && levels.all { level ->
+            "$completionPrefix:${level.first}" in completedSections
+        }
+        if (completionPrefix != null) {
+            val completedCount = levels.count { level -> "$completionPrefix:${level.first}" in completedSections }
+            Text(
+                "$completedCount de ${levels.size} dificultades superadas",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = Brand.purpleMid
+            )
+        }
+        if (allDifficultiesCompleted) {
+            Text(
+                "¡Completaste todas las dificultades de este tema!",
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Brand.greenLight).padding(12.dp),
+                fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Brand.greenDark, textAlign = TextAlign.Center
+            )
+        }
         levels.forEachIndexed { index, level ->
             val colorPair = levelColors[index.coerceAtMost(levelColors.lastIndex)]
-            Level(level.second, level.third, colorPair.first, colorPair.second) { onPick(level.first) }
+            val completed = completionPrefix != null && "$completionPrefix:${level.first}" in completedSections
+            Level(level.second, level.third, colorPair.first, colorPair.second, completed) { onPick(level.first) }
         }
     }
 }
 
 @Composable
-private fun Level(title: String, sub: String, face: Color, edge: Color, onClick: () -> Unit) {
+private fun Level(title: String, sub: String, face: Color, edge: Color, completed: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().chunky(face, edge, radius = 20.dp, depth = 5.dp).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -133,12 +171,24 @@ private fun Level(title: String, sub: String, face: Color, edge: Color, onClick:
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
             Text(sub, fontSize = 13.sp, color = Color.White.copy(alpha = 0.95f), fontWeight = FontWeight.SemiBold)
         }
-        Icon(Icons.Filled.ChevronRight, null, tint = Color.White)
+        if (completed) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Text("Completado", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        } else Icon(Icons.Filled.ChevronRight, null, tint = Color.White)
     }
 }
 
 @Composable
-private fun Board(words: List<Word>, pairCount: Int, vm: YuhmuViewModel, onClose: () -> Unit, modifier: Modifier) {
+private fun Board(
+    words: List<Word>, pairCount: Int, vm: YuhmuViewModel, onClose: () -> Unit,
+    modifier: Modifier,
+    practiceOnly: Boolean = false,
+    onPracticeComplete: () -> Unit = {},
+    completionId: String? = null,
+    alreadyCompleted: Boolean = false
+) {
     val initial = remember(words, pairCount) {
         val fitting = words.filter { it.yuhmu.length <= 12 && it.spanish.length <= 14 }
         val base = (if (fitting.size >= pairCount) fitting else words)
@@ -201,12 +251,18 @@ private fun Board(words: List<Word>, pairCount: Int, vm: YuhmuViewModel, onClose
                 cards = cards.map { it.copy(bounce = false) }
                 busy = false
                 if (cards.all { it.matched }) {
-                    val timeBonus = (total * 10 - seconds).coerceIn(0, 40)
-                    val pts = total * 10 + bestCombo * 5 + timeBonus
-                    val stars = when { moves <= total * 3 / 2 -> 3; moves <= total * 5 / 2 -> 2; else -> 1 }
-                    val r = ChallengeResult(total, total, pts, 3, bestCombo, starsOverride = stars)
-                    vm.recordMemorama(pts, won = true)
-                    finished = r
+                    if (practiceOnly) {
+                        onPracticeComplete()
+                    } else {
+                        val timeBonus = (total * 10 - seconds).coerceIn(0, 40)
+                        val pts = total * 10 + bestCombo * 5 + timeBonus
+                        val stars = when { moves <= total * 3 / 2 -> 3; moves <= total * 5 / 2 -> 2; else -> 1 }
+                        val coins = if (alreadyCompleted) 0 else total * 5 + bestCombo * 2
+                        val xp = if (alreadyCompleted) 0 else pts
+                        val r = ChallengeResult(total, total, pts, 3, bestCombo, xpAward = xp, coinsAward = coins, starsOverride = stars)
+                        if (completionId != null) vm.completeGameSection(completionId, r) else vm.recordMemorama(pts, won = true)
+                        finished = r
+                    }
                 }
             } else {
                 combo = 0

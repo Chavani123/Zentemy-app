@@ -49,7 +49,14 @@ private enum class Status { IDLE, LISTENING, ANALYZING, OK, FAIL, NO_SPEECH, DEN
  * audio nativo se llama a onPassed (que habilita el avance).
  */
 @Composable
-fun PronunciationPractice(word: Word, vm: YuhmuViewModel, onPassed: () -> Unit, modifier: Modifier = Modifier) {
+fun PronunciationPractice(
+    word: Word,
+    vm: YuhmuViewModel,
+    onPassed: () -> Unit,
+    modifier: Modifier = Modifier,
+    isInteractionDisabled: Boolean = false,
+    onFailed: () -> Unit = {}
+) {
     val scope = rememberCoroutineScope()
     val pool = remember(word.id) { vm.content.poolFor(word) }
     var status by remember(word.id) { mutableStateOf(Status.IDLE) }
@@ -65,8 +72,8 @@ fun PronunciationPractice(word: Word, vm: YuhmuViewModel, onPassed: () -> Unit, 
             delay(250)
             when (r) {
                 VoiceMatcher.Result.PASS -> { status = Status.OK; vm.recordSpoken(); delay(700); onPassed() }
-                VoiceMatcher.Result.FAIL -> status = Status.FAIL
-                VoiceMatcher.Result.NO_SPEECH -> status = Status.NO_SPEECH
+                VoiceMatcher.Result.FAIL -> { status = Status.FAIL; onFailed() }
+                VoiceMatcher.Result.NO_SPEECH -> { status = Status.NO_SPEECH; onFailed() }
                 VoiceMatcher.Result.NO_MIC -> status = Status.DENIED
                 VoiceMatcher.Result.NO_REFERENCE -> { status = Status.OK; onPassed() }
             }
@@ -112,7 +119,7 @@ fun PronunciationPractice(word: Word, vm: YuhmuViewModel, onPassed: () -> Unit, 
                 size = 70.dp,
                 face = if (status == Status.OK) Brand.green else Brand.pink,
                 rim = if (status == Status.OK) Brand.greenDark else Color(0xFFD94F7C),
-                enabled = status != Status.ANALYZING && status != Status.OK,
+                enabled = !isInteractionDisabled && status != Status.ANALYZING && status != Status.OK,
                 onClick = { if (vm.voice.hasPermission()) start() else launcher.launch(Manifest.permission.RECORD_AUDIO) }
             ) {
                 Icon(Icons.Filled.Mic, contentDescription = "Hablar", tint = Color.White, modifier = Modifier.size(34.dp))
@@ -127,7 +134,13 @@ fun PronunciationPractice(word: Word, vm: YuhmuViewModel, onPassed: () -> Unit, 
 
 /** Juego "Repite la palabra": 8 palabras con audio; cada una exige pronunciarla bien. */
 @Composable
-fun SpeakGame(words: List<Word>, vm: YuhmuViewModel, onClose: () -> Unit) {
+fun SpeakGame(
+    words: List<Word>,
+    vm: YuhmuViewModel,
+    onClose: () -> Unit,
+    completionId: String? = null,
+    alreadyCompleted: Boolean = false
+) {
     val session = remember(words) {
         words.filter { vm.audio.hasAudio(it.id) && it.yuhmu.length <= 14 }.shuffled().take(8)
     }
@@ -180,9 +193,19 @@ fun SpeakGame(words: List<Word>, vm: YuhmuViewModel, onClose: () -> Unit) {
                         enabled = passed,
                         onClick = {
                             if (index == session.size - 1) {
-                                val r = ChallengeResult(session.size, session.size, session.size * 15, 3, 0, starsOverride = 3)
+                                val points = session.size * 15
+                                val r = ChallengeResult(
+                                    correct = session.size,
+                                    total = session.size,
+                                    points = points,
+                                    livesLeft = 3,
+                                    bestCombo = 0,
+                                    xpAward = if (alreadyCompleted) 0 else points,
+                                    coinsAward = if (alreadyCompleted) 0 else session.size * 5,
+                                    starsOverride = 3
+                                )
                                 result = r
-                                vm.recordChallenge(r)
+                                if (completionId != null) vm.completeGameSection(completionId, r) else vm.recordChallenge(r)
                             } else { index++; passed = false }
                         }
                     )

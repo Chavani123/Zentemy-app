@@ -44,7 +44,8 @@ private val ACHIEVEMENTS = listOf(
     Achievement("story_1", "Cuentacuentos", "Termina una historia", Icons.Filled.Language),
     Achievement("story_4", "Gran lector", "Termina 4 historias", Icons.Filled.LibraryBooks),
     Achievement("speak_10", "Buena voz", "Pronuncia 10 palabras", Icons.Filled.RecordVoiceOver),
-    Achievement("speak_50", "Hablante nativo", "Pronuncia 50 palabras", Icons.Filled.Mic)
+    Achievement("speak_50", "Hablante nativo", "Pronuncia 50 palabras", Icons.Filled.Mic),
+    Achievement("earned_everything", "Guardián Zentemi", "Alcanza el nivel máximo y completa todo con tres estrellas", Icons.Filled.WorkspacePremium)
 )
 
 @Composable
@@ -107,9 +108,10 @@ private fun StatCard(icon: ImageVector, value: String, label: String, color: Col
 @Composable
 private fun ProgressRow(label: String, value: Int, total: Int, color: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontSize = 14.sp, color = Brand.ink, fontWeight = FontWeight.SemiBold)
-            Text("$value/$total", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = color)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), fontSize = 14.sp, color = Brand.ink, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text("$value/$total", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = color, maxLines = 1)
         }
         ChunkyProgress(value.toFloat() / max(total, 1), color = color, height = 12.dp)
     }

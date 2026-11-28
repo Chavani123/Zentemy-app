@@ -90,6 +90,15 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun updateAvatar(avatar: String, onDone: (String?) -> Unit) {
+        val user = (_state.value as? AuthState.LoggedIn)?.user ?: return
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { repo.updateAvatar(user.id, avatar) }
+            if (r is AuthResult.Success) _state.value = AuthState.LoggedIn(r.user)
+            onDone((r as? AuthResult.Failure)?.message)
+        }
+    }
+
     fun changePassword(old: String, new: String, onDone: (String?) -> Unit) {
         val user = (_state.value as? AuthState.LoggedIn)?.user ?: return
         viewModelScope.launch {

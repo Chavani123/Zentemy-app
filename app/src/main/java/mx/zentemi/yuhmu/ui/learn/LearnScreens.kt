@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,30 +66,54 @@ private val ZIGZAG = intArrayOf(0, 44, 70, 44, 0, -44, -70, -44)
 fun HomeScreen(
     vm: YuhmuViewModel,
     onOpenLesson: (String) -> Unit,
+    onOpenDaily: () -> Unit,
     bottomBar: @Composable () -> Unit
 ) {
     val progress by vm.progress.collectAsState()
-    val categories = vm.content.categories.filterNot { it.id == "numeros" }
+    val categories = vm.content.categories.filterNot { it.id == "numeros" } + vm.content.categories.filter { it.id == "numeros" }
     val homeLessons = categories.flatMap { vm.content.lessonsIn(it) }
     val completed = progress.completedLessons
     val skipped = progress.skippedLessons
     var selectedLesson by remember { mutableStateOf<Lesson?>(null) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    fun itemIndexForLesson(lessonId: String): Int {
+        var item = 1 // greeting item
+        for (category in categories) {
+            if (category.id == "numeros") item++ // number system card
+            item++ // section header
+            val sectionLessons = vm.content.lessonsIn(category)
+            val lessonIndex = sectionLessons.indexOfFirst { it.id == lessonId }
+            if (lessonIndex >= 0) return item + lessonIndex
+            item += sectionLessons.size + 1 // lessons and trailing gap
+        }
+        return 0
+    }
 
     // La siguiente lección se desbloquea al cursar o saltar la anterior.
     val unlocked = buildSet {
         homeLessons.forEachIndexed { i, lesson ->
-            val previousDone = i == 0 || homeLessons[i - 1].id in completed || homeLessons[i - 1].id in skipped
+            val prev = homeLessons.getOrNull(i - 1)
+            val previousDone = i == 0 || prev?.let { previous ->
+                (previous.categoryId != lesson.categoryId && previous.categoryId in progress.skippedSections) ||
+                    previous.id in completed || previous.id in progress.attemptedLessons ||
+                    (previous.id in skipped && previous.categoryId !in progress.skippedSections)
+            } == true
             if (previousDone) add(lesson.id)
         }
     }
 
     TabScaffold(progress, bottomBar) { padding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier.padding(padding).fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)
         ) {
             item(key = "greeting") {
+                DailyChallengeCard(done = progress.dailyDone(), onClick = onOpenDaily)
+                Spacer(Modifier.height(16.dp))
                 Greeting(progress)
                 Spacer(Modifier.height(20.dp))
                 Text(
@@ -107,12 +133,24 @@ fun HomeScreen(
             }
             categories.forEachIndexed { ci, category ->
                 val (color, edge) = SECTION_COLORS[ci % SECTION_COLORS.size]
+                val sectionLessons = vm.content.lessonsIn(category)
+                val sectionSkipTarget = if (ci < categories.lastIndex) sectionLessons.firstOrNull { it.id in unlocked && it.id !in progress.attemptedLessons && it.id !in completed && it.id !in skipped } else null
+                if (category.id == "numeros") item(key = "number_system") { NumberSystemCard() }
                 item(key = "header_${category.id}") {
-                    UnitHeader(ci + 1, category.title, category.words.size, categoryIcon(category.icon), color, edge)
+                    UnitHeader(ci + 1, category.title, category.words.size, categoryIcon(category.icon), color, edge,
+                        onSkip = sectionSkipTarget?.let { target -> {
+                            vm.skipSection(target)
+                            categories.getOrNull(ci + 1)?.let { nextCategory ->
+                                vm.content.lessonsIn(nextCategory).firstOrNull()?.let { next ->
+                                    scope.launch { listState.animateScrollToItem(itemIndexForLesson(next.id).coerceAtLeast(0)) }
+                                }
+                            }
+                        } })
                 }
-                itemsIndexed(vm.content.lessonsIn(category), key = { _, lesson -> lesson.id }) { i, lesson ->
+                itemsIndexed(sectionLessons, key = { _, lesson -> lesson.id }) { i, lesson ->
                     val state = when (lesson.id) {
                         in completed -> NodeState.DONE
+                        in progress.attemptedLessons -> NodeState.DONE
                         in skipped -> NodeState.SKIPPED
                         in unlocked -> NodeState.CURRENT
                         else -> NodeState.LOCKED
@@ -127,7 +165,7 @@ fun HomeScreen(
     }
 
     selectedLesson?.let { lesson ->
-        val alreadyCompleted = lesson.id in completed
+        val alreadyCompleted = lesson.id in completed || lesson.id in progress.attemptedLessons
         val alreadySkipped = lesson.id in skipped
         val canSkip = lesson.id in unlocked && !alreadyCompleted && !alreadySkipped
         AlertDialog(
@@ -147,7 +185,12 @@ fun HomeScreen(
             dismissButton = {
                 Row {
                     if (canSkip) {
-                        TextButton(onClick = { vm.skipLesson(lesson); selectedLesson = null }) {
+                        TextButton(onClick = {
+                            vm.skipLesson(lesson)
+                            val next = homeLessons.getOrNull(homeLessons.indexOfFirst { it.id == lesson.id } + 1)
+                            selectedLesson = null
+                            if (next != null) scope.launch { listState.animateScrollToItem(itemIndexForLesson(next.id).coerceAtLeast(0)) }
+                        }) {
                             Text("Saltar nivel", color = Brand.orange, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -195,7 +238,8 @@ private fun Greeting(progress: UserProgress) {
     ) {
         Mascot(size = 76.dp, mood = Mood.CHEER, character = progress.avatarCharacter())
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("¡Hola, ${progress.name}!", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+            Text("¡Hola, ${progress.name}!", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
+                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text("Nivel ${progress.level()} · ${progress.levelTitle()}", fontSize = 13.sp, color = Brand.lavender, fontWeight = FontWeight.SemiBold)
             ChunkyProgress(progress.levelProgress(), color = Brand.gold, height = 10.dp)
         }
@@ -203,7 +247,7 @@ private fun Greeting(progress: UserProgress) {
 }
 
 @Composable
-private fun UnitHeader(number: Int, title: String, words: Int, icon: ImageVector, color: Color, edge: Color) {
+private fun UnitHeader(number: Int, title: String, words: Int, icon: ImageVector, color: Color, edge: Color, onSkip: (() -> Unit)? = null) {
     Box(Modifier.fillMaxWidth().chunky(color, edge, radius = 22.dp).clip(RoundedCornerShape(22.dp))) {
     androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
         drawCircle(Color.White.copy(alpha = 0.10f), 90.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width * 0.9f, 0f))
@@ -216,6 +260,9 @@ private fun UnitHeader(number: Int, title: String, words: Int, icon: ImageVector
         }
         Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+        }
+        if (onSkip != null) IconButton(onClick = onSkip) {
+            Icon(Icons.Filled.SkipNext, contentDescription = "Saltar sección", tint = Color.White)
         }
     }
     }
@@ -323,6 +370,7 @@ fun DailyScreen(vm: YuhmuViewModel, onBack: () -> Unit) {
         ChallengeScreen(
             questions = questions,
             audio = vm.audio,
+            rewardMultiplier = 2,
             onComplete = { vm.completeDaily(it) },
             onClose = onBack
         )
@@ -332,185 +380,7 @@ fun DailyScreen(vm: YuhmuViewModel, onBack: () -> Unit) {
 @Composable
 fun LessonScreen(lessonId: String, vm: YuhmuViewModel, onBack: () -> Unit) {
     val lesson = vm.content.lessons.first { it.id == lessonId }
-    var index by remember(lessonId) { mutableIntStateOf(0) }
-    var quiz by remember(lessonId) { mutableStateOf<List<Question>?>(null) }
-
-    FullScreen {
-        val questions = quiz
-        if (questions != null) {
-            ChallengeScreen(
-                questions = questions,
-                audio = vm.audio,
-                allowAudioPlayback = false,
-                onComplete = { vm.completeLesson(lesson, it) },
-                onClose = onBack
-            )
-        } else {
-            StudyPhase(
-                lesson = lesson,
-                index = index,
-                vm = vm,
-                onClose = onBack,
-                onNext = {
-                    if (index == lesson.words.lastIndex) {
-                        quiz = vm.content.makeLessonQuestions(lesson.words, minOf(8, lesson.words.size))
-                    } else index++
-                },
-                onPrev = { if (index > 0) index-- }
-            )
-        }
-    }
-}
-
-/**
- * Cada palabra se presenta en contexto y después se practica con una pregunta de comprensión.
- * Las actividades de escucha y pronunciación se encuentran en la sección Juegos.
- */
-@Composable
-private fun StudyPhase(
-    lesson: Lesson,
-    index: Int,
-    vm: YuhmuViewModel,
-    onClose: () -> Unit,
-    onNext: () -> Unit,
-    onPrev: () -> Unit
-) {
-    val word = lesson.words[index]
-    val isLast = index == lesson.words.lastIndex
-    var practiceMode by remember(word.id) { mutableStateOf(false) }
-    var selected by remember(word.id) { mutableStateOf<String?>(null) }
-    var checked by remember(word.id) { mutableStateOf(false) }
-
-    val options = remember(word.id) {
-        val answer = word.spanish
-        val alternatives = vm.content.allWords
-            .asSequence()
-            .filter { it.id != word.id && it.categoryId == word.categoryId }
-            .map { it.spanish.trim() }
-            .filter { it.isNotBlank() && !it.equals(answer, ignoreCase = true) }
-            .distinctBy { it.lowercase() }
-            .shuffled()
-            .take(3)
-            .toMutableList()
-        if (alternatives.size < 3) {
-            vm.content.allWords.asSequence()
-                .filter { it.id != word.id }
-                .map { it.spanish.trim() }
-                .filter { it.isNotBlank() && !it.equals(answer, ignoreCase = true) }
-                .distinctBy { it.lowercase() }
-                .shuffled()
-                .forEach { candidate ->
-                    if (alternatives.size < 3 && alternatives.none { it.equals(candidate, true) }) alternatives.add(candidate)
-                }
-        }
-        (listOf(answer) + alternatives).shuffled()
-    }
-    val correct = checked && selected == word.spanish
-    val contextHint = word.context
-        ?.replace("«${word.yuhmu}»", "________")
-        ?.replace("«${word.spanish}»", "________")
-        ?: "Piensa en la situación y relaciona la palabra con su significado."
-
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconButton(onClick = if (practiceMode) { { practiceMode = false; selected = null; checked = false } } else onClose) {
-                Icon(Icons.Filled.Close, contentDescription = if (practiceMode) "Volver a la palabra" else "Cerrar", tint = Brand.gray)
-            }
-            Column(Modifier.weight(1f)) {
-                Text(lesson.title, fontWeight = FontWeight.ExtraBold, color = Brand.purple, fontSize = 14.sp)
-                Text(if (practiceMode) "Comprueba lo aprendido" else "Conoce una palabra", color = Brand.gray, fontSize = 12.sp)
-            }
-            ChunkyProgress((index + if (practiceMode && correct) 1f else 0f) / lesson.words.size, Modifier.width(100.dp))
-            Text("${index + 1}/${lesson.words.size}", fontWeight = FontWeight.ExtraBold, color = Brand.gray)
-        }
-
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            if (!practiceMode) {
-                Spacer(Modifier.height(4.dp))
-                Text("¡Vamos a aprender!", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
-                Mascot(size = 76.dp, mood = Mood.HAPPY, character = vm.progress.collectAsState().value.avatarCharacter())
-                Column(
-                    Modifier.fillMaxWidth().card(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    LearningIllustration(word, size = 112.dp)
-                    Text(word.yuhmu, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple, textAlign = TextAlign.Center)
-                    Text(word.spanish, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Brand.ink, textAlign = TextAlign.Center)
-                    word.note?.takeIf { it.isNotBlank() }?.let { TextCenter(it, size = 13) }
-                    word.context?.takeIf { it.isNotBlank() }?.let {
-                        Column(
-                            Modifier.fillMaxWidth().background(Brand.lavender.copy(alpha = 0.55f), RoundedCornerShape(16.dp)).padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Text("EN UNA SITUACIÓN", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleMid, letterSpacing = 0.8.sp)
-                            Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = Brand.ink, textAlign = TextAlign.Center)
-                        }
-                    }
-                    Text(
-                        "La escucha y la pronunciación se practican en Juegos, donde encontrarás las grabaciones por tema.",
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = Brand.gray,
-                        textAlign = TextAlign.Center
-                    )
-                }
-                Text(
-                    "Primero observa la palabra y su ejemplo. Después elegirás su significado.",
-                    fontSize = 14.sp, lineHeight = 20.sp, color = Brand.gray, textAlign = TextAlign.Center
-                )
-            } else {
-                Spacer(Modifier.height(8.dp))
-                Text("¿Qué significa esta palabra?", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink, textAlign = TextAlign.Center)
-                Mascot(size = 76.dp, mood = if (correct) Mood.CHEER else Mood.HAPPY, character = vm.progress.collectAsState().value.avatarCharacter())
-                Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(word.yuhmu, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Text("Lee la pista para descubrir qué quiere decir.", fontSize = 13.sp, color = Brand.gray, textAlign = TextAlign.Center)
-                    Text(contextHint, fontSize = 15.sp, lineHeight = 21.sp, color = Brand.ink, textAlign = TextAlign.Center)
-                }
-                options.forEach { option ->
-                    val state = when {
-                        !checked && selected == option -> OptionState.SELECTED
-                        !checked -> OptionState.IDLE
-                        option == word.spanish -> OptionState.CORRECT
-                        option == selected -> OptionState.WRONG
-                        else -> OptionState.DIM
-                    }
-                    OptionCard(option, state, enabled = !checked) { selected = option }
-                }
-                if (checked) {
-                    Text(
-                        if (correct) "¡Muy bien! Ya entendiste esta palabra." else "Casi. Lee otra vez la pista y vuelve a intentarlo.",
-                        color = if (correct) Brand.greenDark else Brand.orange,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
-
-        if (!practiceMode) {
-            ChunkyButton("Practicar esta palabra", onClick = { practiceMode = true })
-        } else if (!checked) {
-            ChunkyButton("Comprobar", enabled = selected != null, onClick = { checked = true })
-        } else if (!correct) {
-            ChunkyButton("Intentar otra vez", color = Brand.orange, edge = Color(0xFFD97A00), onClick = {
-                selected = null
-                checked = false
-            })
-        } else {
-            ChunkyButton(if (isLast) "Ir al reto final" else "Siguiente palabra", onClick = onNext)
-        }
-        if (index > 0 && !practiceMode) {
-            TextButton(onClick = onPrev, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("Volver a la palabra anterior", color = Brand.gray)
-            }
-        }
-    }
+    LessonMiniGamesScreen(lesson = lesson, vm = vm, onClose = onBack)
 }
 
 @Preview(name = "1. Teléfono Portrait", showBackground = true, widthDp = 360, heightDp = 740)

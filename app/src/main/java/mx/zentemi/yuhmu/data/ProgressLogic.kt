@@ -10,11 +10,13 @@ import java.util.TimeZone
 data class UserProgress(
     val name: String = "Explorador",
     val points: Int = 0,
+    val coins: Int = 0,
     val streak: Int = 0,
     val bestStreak: Int = 0,
     val lastActiveDay: String? = null,
     val completedLessons: Map<String, Int> = emptyMap(),   // lessonId -> estrellas (1..3)
     val skippedLessons: Set<String> = emptySet(),
+    val skippedSections: Set<String> = emptySet(),
     val learnedWordIds: Set<String> = emptySet(),
     val badges: Set<String> = emptySet(),
     val dailyDay: String? = null,
@@ -24,13 +26,18 @@ data class UserProgress(
     val perfectChallenges: Int = 0,
     val storiesDone: Set<String> = emptySet(),
     val spokenWords: Int = 0,
-    val selectedAvatar: String = "rabbit"
+    val selectedAvatar: String = "jar",
+    val ownedSkins: Set<String> = setOf("jar"),
+    val attemptedLessons: Set<String> = emptySet(),
+    val lessonAttemptCounts: Map<String, Int> = emptyMap(),
+    val completedGameSections: Set<String> = emptySet()
 )
 
 fun UserProgress.avatarCharacter(): mx.zentemi.yuhmu.model.AppCharacter =
     mx.zentemi.yuhmu.model.AppCharacter.fromId(selectedAvatar)
 
 const val LEVEL_STEP = 150
+const val MAX_LEVEL = 11
 val LEVEL_TITLES = listOf("Semilla", "Brote", "Retoño", "Milpa", "Maíz tierno", "Jilote", "Mazorca", "Cosecha", "Sabio de Ixtenco", "Voz del Yhụmụ", "Guardián Zentemi")
 
 fun dayString(offsetDays: Int = 0): String {
@@ -46,10 +53,10 @@ fun dayNumber(): Int {
 }
 
 // Derivados (equivalentes a las propiedades computadas de ProgressStore)
-fun UserProgress.level(): Int = points / LEVEL_STEP + 1
+fun UserProgress.level(): Int = minOf(points / LEVEL_STEP + 1, MAX_LEVEL)
 fun UserProgress.levelTitle(): String = LEVEL_TITLES[minOf(level() - 1, LEVEL_TITLES.lastIndex)]
-fun UserProgress.levelProgress(): Float = (points % LEVEL_STEP).toFloat() / LEVEL_STEP
-fun UserProgress.pointsToNextLevel(): Int = LEVEL_STEP - points % LEVEL_STEP
+fun UserProgress.levelProgress(): Float = if (level() == MAX_LEVEL) 1f else (points % LEVEL_STEP).toFloat() / LEVEL_STEP
+fun UserProgress.pointsToNextLevel(): Int = if (level() == MAX_LEVEL) 0 else LEVEL_STEP - points % LEVEL_STEP
 fun UserProgress.dailyDone(): Boolean = dailyDay == dayString()
 
 /** Racha vigente: se pierde si pasó más de un día sin actividad. */
@@ -77,7 +84,7 @@ fun UserProgress.afterSkippingLesson(lessonId: String): UserProgress =
     else copy(skippedLessons = skippedLessons + lessonId)
 
 /** Reglas de insignias (idénticas a evaluateBadges() en iOS). */
-fun UserProgress.withBadges(): UserProgress {
+fun UserProgress.withBadges(totalLessons: Int? = null): UserProgress {
     val b = badges.toMutableSet()
     val lessons = completedLessons.size
     val words = learnedWordIds.size
@@ -98,22 +105,26 @@ fun UserProgress.withBadges(): UserProgress {
     if (storiesDone.size >= 4) b += "story_4"
     if (spokenWords >= 10) b += "speak_10"
     if (spokenWords >= 50) b += "speak_50"
+    if (totalLessons != null && totalLessons > 0 && level() >= 11 && attemptedLessons.size >= totalLessons &&
+        completedLessons.size >= totalLessons && completedLessons.values.all { it == 3 }) b += "earned_everything"
     return copy(badges = b)
 }
 
 // Acciones puras: devuelven el nuevo progreso
-fun UserProgress.afterLesson(lessonId: String, wordIds: List<String>, points: Int, stars: Int, correct: Int, total: Int): UserProgress {
-    // Una lección aprobada otorga al menos 100 XP; los aciertos y combos pueden elevar la recompensa.
-    val lessonReward = if (stars > 0) maxOf(points + 20, 100) else points
-    var n = awarded(lessonReward)
-    if (stars > 0) {
-        n = n.copy(
-            completedLessons = n.completedLessons + (lessonId to maxOf(n.completedLessons[lessonId] ?: 0, stars)),
-            skippedLessons = n.skippedLessons - lessonId,
-            learnedWordIds = n.learnedWordIds + wordIds
-        )
-    }
-    if (total > 0 && correct == total) n = n.copy(perfectChallenges = n.perfectChallenges + 1)
+fun UserProgress.afterLesson(lessonId: String, categoryId: String, wordIds: List<String>, result: mx.zentemi.yuhmu.model.ChallengeResult): UserProgress {
+    val firstCompletion = lessonId !in attemptedLessons
+    var n = copy(
+        attemptedLessons = attemptedLessons + lessonId,
+        lessonAttemptCounts = lessonAttemptCounts + (lessonId to ((lessonAttemptCounts[lessonId] ?: 0) + 1)),
+        skippedLessons = skippedLessons - lessonId,
+        skippedSections = skippedSections - categoryId
+    )
+    if (firstCompletion) n = n.awarded(result.earnedXP).copy(coins = n.coins + result.coinsAward)
+    if (result.stars > 0) n = n.copy(
+        completedLessons = n.completedLessons + (lessonId to maxOf(n.completedLessons[lessonId] ?: 0, result.stars)),
+        learnedWordIds = n.learnedWordIds + wordIds
+    )
+    if (result.total > 0 && result.correct == result.total && result.mistakes == 0) n = n.copy(perfectChallenges = n.perfectChallenges + 1)
     return n
 }
 
@@ -123,15 +134,42 @@ fun UserProgress.afterDaily(points: Int): UserProgress {
     return n.copy(dailyDay = dayString(), dailyCount = n.dailyCount + 1)
 }
 
+fun UserProgress.afterDaily(result: mx.zentemi.yuhmu.model.ChallengeResult): UserProgress {
+    if (dailyDone()) return this
+    val n = awarded(result.earnedXP).copy(coins = coins + result.coinsAward)
+    return n.copy(dailyDay = dayString(), dailyCount = dailyCount + 1,
+        perfectChallenges = perfectChallenges + if (result.total > 0 && result.correct == result.total && result.mistakes == 0) 1 else 0)
+}
+
 fun UserProgress.afterChallenge(points: Int, correct: Int, total: Int): UserProgress {
     var n = awarded(points).copy(gamesPlayed = gamesPlayed + 1)
     if (total > 0 && correct == total) n = n.copy(perfectChallenges = n.perfectChallenges + 1)
     return n
 }
 
+fun UserProgress.afterChallenge(result: mx.zentemi.yuhmu.model.ChallengeResult): UserProgress {
+    val n = awarded(result.earnedXP).copy(coins = coins + result.coinsAward, gamesPlayed = gamesPlayed + 1)
+    return n.copy(perfectChallenges = perfectChallenges + if (result.total > 0 && result.correct == result.total && result.mistakes == 0) 1 else 0)
+}
+
 fun UserProgress.afterMemorama(points: Int, won: Boolean): UserProgress {
     val n = awarded(points).copy(gamesPlayed = gamesPlayed + 1)
     return if (won) n.copy(memoramaWins = n.memoramaWins + 1) else n
+}
+
+/** Primera finalización de cada actividad de Juegos; las repeticiones no vuelven a pagar. */
+fun UserProgress.afterGameSection(sectionId: String, result: mx.zentemi.yuhmu.model.ChallengeResult): UserProgress {
+    if (sectionId in completedGameSections) return this
+    val n = awarded(result.earnedXP).copy(
+        coins = coins + result.coinsAward,
+        gamesPlayed = gamesPlayed + 1,
+        completedGameSections = completedGameSections + sectionId
+    )
+    return n.copy(
+        memoramaWins = memoramaWins + if (sectionId.startsWith("memorama:")) 1 else 0,
+        perfectChallenges = n.perfectChallenges +
+            if (result.total > 0 && result.correct == result.total && result.mistakes == 0) 1 else 0
+    )
 }
 
 fun UserProgress.afterStory(storyId: String, points: Int): UserProgress {

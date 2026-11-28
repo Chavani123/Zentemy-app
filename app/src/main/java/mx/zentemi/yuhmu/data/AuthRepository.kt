@@ -191,6 +191,13 @@ class AuthRepository(context: Context) {
         AuthResult.Success(row.toUser())
     }
 
+    fun updateAvatar(userId: Long, avatar: String): AuthResult = safely {
+        if (avatar !in AVATARS) return@safely AuthResult.Failure("Personaje no disponible.")
+        helper.writableDatabase.execSQL("UPDATE users SET avatar = ? WHERE id = ?", arrayOf<Any?>(avatar, userId))
+        val row = findById(helper.readableDatabase, userId) ?: return@safely AuthResult.Failure("Cuenta no encontrada.")
+        AuthResult.Success(row.toUser())
+    }
+
     /** Borra la cuenta y TODOS sus datos (derecho de cancelación). Las FK en cascada limpian el resto. */
     fun deleteAccount(userId: Long, password: String): AuthResult = safely {
         val db = helper.writableDatabase

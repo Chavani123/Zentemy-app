@@ -46,6 +46,15 @@ fun ChallengeScreen(
     showLevels: Boolean = false,
     questionsPerLevel: Int = 3,
     allowAudioPlayback: Boolean = true,
+    rewardMultiplier: Int = 1,
+    rewardQuestionCount: Int? = null,
+    replayingCompletedLesson: Boolean = false,
+    showLearningSupport: Boolean = false,
+    priorCorrect: Int = 0,
+    priorMistakes: Int = 0,
+    previousBestStars: Int = 0,
+    pendingAchievementIDs: List<String> = emptyList(),
+    onClearAchievements: () -> Unit = {},
     onComplete: (ChallengeResult) -> Unit,
     onClose: () -> Unit
 ) {
@@ -53,6 +62,7 @@ fun ChallengeScreen(
 
     var current by remember(questions) { mutableIntStateOf(0) }
     var correct by remember(questions) { mutableIntStateOf(0) }
+    var mistakes by remember(questions) { mutableIntStateOf(0) }
     var combo by remember(questions) { mutableIntStateOf(0) }
     var bestCombo by remember(questions) { mutableIntStateOf(0) }
     var points by remember(questions) { mutableIntStateOf(0) }
@@ -63,7 +73,7 @@ fun ChallengeScreen(
 
     val finished = result
     if (finished != null) {
-        ResultContent(finished, onClose)
+        ResultContent(finished, onClose, pendingAchievementIDs, onClearAchievements)
         return
     }
     if (questions.isEmpty()) {
@@ -90,6 +100,7 @@ fun ChallengeScreen(
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         } else {
             // Los errores no penalizan ni terminan la ronda: la pregunta se puede repetir sin límite.
+            mistakes++
             combo = 0
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
@@ -102,7 +113,15 @@ fun ChallengeScreen(
             return
         }
         if (isLast) {
-            val r = ChallengeResult(correct, questions.size, points, 0, bestCombo)
+            val successful = correct + priorCorrect
+            val totalAttempts = successful + mistakes + priorMistakes
+            val accuracy = if (totalAttempts == 0) 0.0 else successful.toDouble() / totalAttempts
+            val rewardCount = rewardQuestionCount ?: questions.size
+            val xp = if (replayingCompletedLesson) 0 else kotlin.math.round((20 + rewardCount * 8) * accuracy * rewardMultiplier).toInt()
+            val coins = if (replayingCompletedLesson) 0 else kotlin.math.round((10 + rewardCount * 5) * accuracy * rewardMultiplier).toInt()
+            val r = ChallengeResult(correct, questions.size, points, 0, bestCombo,
+                mistakes = mistakes + priorMistakes, priorCorrect = priorCorrect,
+                previousBestStars = previousBestStars, xpAward = xp, coinsAward = coins)
             result = r
             onComplete(r)
         } else {
@@ -161,6 +180,26 @@ fun ChallengeScreen(
                 ) {
                     Text("PISTA EN CONTEXTO", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleMid, letterSpacing = 0.8.sp)
                     Text(clue, fontSize = 15.sp, lineHeight = 21.sp, color = Brand.ink)
+                }
+            }
+            if (showLearningSupport) {
+                question.word?.let { word ->
+                    Row(
+                        Modifier.fillMaxWidth().card(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        LearningIllustration(word, size = 58.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Aprende la palabra", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+                            Text(
+                                word.note?.takeIf { it.isNotBlank() } ?: "Fíjate en el ejemplo y en el tema para relacionar la palabra con su significado.",
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = Brand.ink
+                            )
+                        }
+                    }
                 }
             }
             Text(

@@ -205,8 +205,10 @@ fun StoryScreen(storyId: String, vm: YuhmuViewModel, onBack: () -> Unit) {
                         val n = story.scenes.size
                         val pts = (30 + 10 * n - 5 * mistakes).coerceAtLeast(20)
                         val stars = when { mistakes == 0 -> 3; mistakes <= 2 -> 2; else -> 1 }
+                        val earnedXP = vm.storyXPReward(story.id, pts)
                         vm.completeStory(story.id, pts)
-                        result = ChallengeResult(n, n + mistakes, pts, 3, 0, starsOverride = stars)
+                        result = ChallengeResult(n, n + mistakes, pts, 3, 0, mistakes = mistakes,
+                            xpAward = earnedXP, starsOverride = stars)
                     } else step++
                 }
             }

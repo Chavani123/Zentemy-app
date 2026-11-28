@@ -22,6 +22,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import mx.zentemi.yuhmu.data.*
@@ -60,6 +62,7 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
     var dialog by remember { mutableStateOf(Dialog.NONE) }
     var showEvents by remember { mutableStateOf(false) }
     var showAccountOptions by remember { mutableStateOf(false) }
+    var skinMessage by remember { mutableStateOf<String?>(null) }
     val events by produceState(initialValue = emptyList<SecurityEvent>(), user.id, showEvents) {
         value = if (showEvents) auth.recentEvents() else emptyList()
     }
@@ -68,19 +71,20 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
     }
     val currentCharacter = remember(progress.selectedAvatar) { mx.zentemi.yuhmu.model.AppCharacter.fromId(progress.selectedAvatar) }
 
-    YuhmuScaffold("nav_profile".tr(), bottomBar = bottomBar) { padding ->
+    YuhmuScaffold("nav_profile".tr(), bottomBar = bottomBar, progress = progress) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Mascot(size = 104.dp, mood = Mood.HAPPY, character = currentCharacter)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(user.displayName, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(user.displayName, Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 Icon(Icons.Filled.Edit, contentDescription = "change_name".tr(), tint = Brand.purpleMid,
                     modifier = Modifier.size(22.dp).clickable { dialog = Dialog.NAME })
             }
-            Text("@${user.username} · $joined", fontSize = 13.sp, color = Brand.gray)
+            Text("@${user.username} · $joined", fontSize = 13.sp, color = Brand.gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 "Nivel ${progress.level()} · ${progress.levelTitle()}",
                 fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
@@ -88,60 +92,174 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
             )
 
             // Personalización de Personaje
-            Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Personalización de personaje", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink)
-                Text("Elige tu personaje acompañante en Yhụmụ:", fontSize = 13.sp, color = Brand.gray)
+            Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    mx.zentemi.yuhmu.model.AppCharacter.entries.forEach { ch ->
-                        val isSelected = ch == currentCharacter
-                        Column(
+                    Text("Personalización de personaje", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Brand.orange.copy(alpha = 0.12f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Icon(Icons.Filled.Paid, contentDescription = null, tint = Brand.orange, modifier = Modifier.size(16.dp))
+                        Text(progress.coins.toString(), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Brand.orange)
+                    }
+                }
+                Text("Tus skins. Compra nuevos personajes con Monedas:", fontSize = 13.sp, color = Brand.gray)
+                mx.zentemi.yuhmu.model.AppCharacter.entries.forEach { ch ->
+                    val isSelected = ch == currentCharacter
+                    val owned = ch.id in progress.ownedSkins
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isSelected) Brand.lavender.copy(alpha = 0.6f) else Color.White)
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) Brand.purpleMid else Brand.grayLight,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (isSelected) Brand.lavender else Color.White)
-                                .border(2.dp, if (isSelected) Brand.purpleMid else Brand.grayLight, RoundedCornerShape(18.dp))
-                                .clickable { vm.setAvatar(ch.id) }
-                                .padding(8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(2.dp, if (isSelected) Brand.purpleMid else Brand.grayEdge, CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(id = ch.drawableRes),
+                                contentDescription = ch.characterName,
                                 modifier = Modifier
-                                    .size(54.dp)
+                                    .fillMaxSize()
                                     .clip(CircleShape)
                                     .background(Color.White)
-                                    .border(2.dp, if (isSelected) Brand.purpleMid else Brand.grayEdge, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                androidx.compose.foundation.Image(
-                                    painter = androidx.compose.ui.res.painterResource(id = ch.drawableRes),
-                                    contentDescription = ch.characterName,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                        .background(Color.White)
-                                )
-                            }
-                            Text(
-                                ch.characterName.split(" ").first(),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isSelected) Brand.purple else Brand.ink,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
                         }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                ch.characterName,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Brand.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                ch.title,
+                                fontSize = 12.sp,
+                                color = Brand.gray,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        when {
+                            isSelected -> {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(Brand.purple)
+                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        "En uso",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                            owned -> {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(Brand.purpleMid.copy(alpha = 0.12f))
+                                        .clickable {
+                                            vm.setAvatar(ch.id)
+                                            auth.updateAvatar(ch.id) { error ->
+                                                skinMessage = error ?: "${ch.characterName} está activo."
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        "Usar",
+                                        color = Brand.purple,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            else -> {
+                                val canAfford = progress.coins >= ch.price
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(if (canAfford) Brand.orange else Brand.grayLight)
+                                        .clickable(enabled = canAfford) {
+                                            if (vm.purchaseSkin(ch)) {
+                                                vm.setAvatar(ch.id)
+                                                auth.updateAvatar(ch.id) { error ->
+                                                    skinMessage = error ?: "${ch.characterName} está activo."
+                                                }
+                                            } else {
+                                                skinMessage = "Te faltan Monedas para comprar esta skin."
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Paid,
+                                            contentDescription = null,
+                                            tint = if (canAfford) Color.White else Brand.gray,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            ch.price.toString(),
+                                            color = if (canAfford) Color.White else Brand.gray,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
+                }
+                skinMessage?.let {
+                    Text(
+                        it,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Brand.purpleMid,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
                 }
             }
 
             // Resumen de progreso visible desde el perfil, como pide la matriz UAT.
             Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Tu progreso", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink)
-                    Text("${progress.points} XP", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Tu progreso", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${progress.points} XP", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple, maxLines = 1)
                 }
                 ChunkyProgress(progress.levelProgress(), color = Brand.gold, height = 12.dp)
                 Text("${progress.pointsToNextLevel()} XP para el siguiente nivel", fontSize = 12.sp, color = Brand.gray)
@@ -163,13 +281,15 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { dialog = Dialog.LANGUAGE }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Language, contentDescription = null, tint = Brand.purpleMid)
-                        Text("app_language".tr(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Brand.ink)
+                    Icon(Icons.Filled.Language, contentDescription = null, tint = Brand.purpleMid)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("app_language".tr(), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Brand.ink)
+                        Text("${currentLang.flag} ${currentLang.displayName}", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            color = Brand.purple, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text("${currentLang.flag} ${currentLang.displayName}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Brand.purple)
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Brand.gray)
                 }
                 androidx.compose.material3.HorizontalDivider(color = Brand.lavender.copy(alpha = 0.8f))
                 Row(
@@ -193,11 +313,12 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                 if (showEvents) {
                     if (events.isEmpty()) Text("Sin actividad registrada.", fontSize = 13.sp, color = Brand.gray, modifier = Modifier.padding(start = 40.dp))
                     events.forEach { e ->
-                        Row(Modifier.fillMaxWidth().padding(start = 40.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(EVENT_NAMES[e.type] ?: e.type, fontSize = 13.sp, color = Brand.ink)
+                        Row(Modifier.fillMaxWidth().padding(start = 40.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(EVENT_NAMES[e.type] ?: e.type, Modifier.weight(1f), fontSize = 13.sp, color = Brand.ink,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(
                                 SimpleDateFormat("d MMM, HH:mm", Locale.forLanguageTag(currentLang.code)).format(Date(e.createdAt)),
-                                fontSize = 12.sp, color = Brand.gray
+                                fontSize = 12.sp, color = Brand.gray, maxLines = 1
                             )
                         }
                     }
@@ -266,9 +387,9 @@ private fun LanguageSelectionDialog(
 private fun ProfileProgressRow(label: String, current: Int, total: Int, color: Color) {
     val fraction = if (total <= 0) 0f else (current.toFloat() / total).coerceIn(0f, 1f)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontSize = 13.sp, color = Brand.ink)
-            Text("$current / $total", fontSize = 12.sp, color = Brand.gray, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), fontSize = 13.sp, color = Brand.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$current / $total", fontSize = 12.sp, color = Brand.gray, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         ChunkyProgress(fraction, color = color, height = 8.dp)
     }
@@ -276,9 +397,9 @@ private fun ProfileProgressRow(label: String, current: Int, total: Int, color: C
 
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, fontSize = 15.sp, color = Brand.ink)
-        Text(value, fontWeight = FontWeight.ExtraBold, color = Brand.purpleMid, fontSize = 15.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontSize = 14.sp, color = Brand.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(value, fontWeight = FontWeight.ExtraBold, color = Brand.purpleMid, fontSize = 14.sp, maxLines = 1)
     }
 }
 
@@ -290,7 +411,8 @@ private fun ActionRow(icon: ImageVector, text: String, tint: Color, onClick: () 
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Icon(icon, contentDescription = null, tint = tint)
-        Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (tint == Brand.red) Brand.redDark else Brand.ink)
+        Text(text, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (tint == Brand.red) Brand.redDark else Brand.ink,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
