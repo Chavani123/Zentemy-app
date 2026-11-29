@@ -1,16 +1,22 @@
 package mx.zentemi.yuhmu.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withContext
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.AuthCredential
+import mx.zentemi.yuhmu.data.FirebaseAccountRepository
 import mx.zentemi.yuhmu.audio.AudioPlayer
 import mx.zentemi.yuhmu.audio.VoiceMatcher
 import mx.zentemi.yuhmu.data.*
@@ -28,16 +34,45 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
     val content = ContentRepository(app, audio)
     val voice = VoiceMatcher(app, audio)
     private val repo = ProgressRepository(app)
-    private val writeLock = Mutex()
+    val firebaseConfigured: Boolean get() = FirebaseApp.getApps(getApplication()).isNotEmpty()
+    private sealed interface ProgressWriteCommand {
+        data class Save(val userId: Long, val progress: UserProgress, val previous: UserProgress) : ProgressWriteCommand
+        data class Barrier(val completion: CompletableDeferred<Unit>) : ProgressWriteCommand
+    }
+    private val progressWrites = Channel<ProgressWriteCommand>(Channel.UNLIMITED)
 
     private var userId: Long? = null
 
     private val _progress = MutableStateFlow(UserProgress())
     val progress: StateFlow<UserProgress> = _progress.asStateFlow()
+    private val _syncStatus = MutableStateFlow(SyncStatus(null, 0, null, null))
+    val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
 
     private val _language = MutableStateFlow(LanguageManager.getLanguage(app))
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
-    init { LanguageManager.applyLocale(app, _language.value) }
+    private val preferences = app.getSharedPreferences("yuhmu_settings", Context.MODE_PRIVATE)
+    private val _darkMode = MutableStateFlow(preferences.getBoolean("dark_mode", false))
+    val darkMode: StateFlow<Boolean> = _darkMode.asStateFlow()
+    init {
+        LanguageManager.applyLocale(app, _language.value)
+        viewModelScope.launch(Dispatchers.IO) {
+            for (write in progressWrites) {
+                if (write is ProgressWriteCommand.Barrier) {
+                    write.completion.complete(Unit)
+                    continue
+                }
+                write as ProgressWriteCommand.Save
+                try {
+                    repo.save(write.userId, write.progress, write.previous)
+                    val status = repo.syncStatus(write.userId)
+                    if (userId == write.userId) _syncStatus.value = status
+                    if (status.firebaseUid != null && status.pendingCount > 0) ProgressSyncWorker.enqueue(getApplication(), write.userId)
+                } catch (_: Exception) {
+                    if (userId == write.userId) _syncStatus.value = _syncStatus.value.copy(lastError = "No se pudo guardar el progreso local. Intenta de nuevo.")
+                }
+            }
+        }
+    }
     private val _pendingAchievementIDs = MutableStateFlow<List<String>>(emptyList())
     val pendingAchievementIDs: StateFlow<List<String>> = _pendingAchievementIDs.asStateFlow()
     fun clearPendingAchievements() { _pendingAchievementIDs.value = emptyList() }
@@ -45,6 +80,11 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
     fun setLanguage(lang: AppLanguage) {
         LanguageManager.setLanguage(getApplication(), lang)
         _language.value = lang
+    }
+
+    fun setDarkMode(enabled: Boolean) {
+        preferences.edit().putBoolean("dark_mode", enabled).apply()
+        _darkMode.value = enabled
     }
 
     fun bindUser(user: User) {
@@ -56,15 +96,24 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
         _progress.value = UserProgress(name = user.displayName, selectedAvatar = user.avatar)
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) { repo.load(user.id) }
-            if (userId == user.id) _progress.value = loaded.copy(name = user.displayName, selectedAvatar = user.avatar)
+            if (userId == user.id) {
+                _progress.value = loaded.copy(name = user.displayName, selectedAvatar = user.avatar)
+                refreshSyncStatus(user.id)
+                if (_syncStatus.value.firebaseUid != null && _syncStatus.value.pendingCount > 0) {
+                    ProgressSyncWorker.enqueue(getApplication(), user.id)
+                }
+            }
         }
     }
 
     fun setAvatar(avatarId: String) = update { it.copy(selectedAvatar = avatarId) }
+    fun setDisplayName(name: String) = update { it.copy(name = name) }
 
     fun unbind() {
         userId = null
         _progress.value = UserProgress()
+        _syncStatus.value = SyncStatus(null, 0, null, null)
+        clearPendingAchievements()
     }
 
     private fun update(totalLessons: Int? = null, revealNewAchievements: Boolean = false, transform: (UserProgress) -> UserProgress) {
@@ -73,7 +122,138 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
         val next = transform(previous).withBadges(totalLessons)
         if (revealNewAchievements) _pendingAchievementIDs.value = next.badges.filter { it !in previous.badges }
         _progress.value = next
-        viewModelScope.launch(Dispatchers.IO) { writeLock.withLock { repo.save(id, next) } }
+        progressWrites.trySend(ProgressWriteCommand.Save(id, next, previous))
+    }
+
+    internal suspend fun awaitProgressWrites() {
+        val barrier = CompletableDeferred<Unit>()
+        progressWrites.send(ProgressWriteCommand.Barrier(barrier))
+        barrier.await()
+    }
+
+    suspend fun linkFirebaseAccount(firebaseUid: String): Boolean {
+        val id = userId ?: return false
+        val progress = _progress.value
+        val linked = withContext(Dispatchers.IO) { repo.linkFirebaseAccount(id, firebaseUid, progress) }
+        if (linked) {
+            refreshSyncStatus(id)
+            ProgressSyncWorker.enqueue(getApplication(), id)
+        }
+        return linked
+    }
+
+    suspend fun createGuardianCloudAccount(email: String, password: String): String = withContext(Dispatchers.IO) {
+        val app = FirebaseApp.getApps(getApplication()).firstOrNull()
+            ?: return@withContext "Firebase aún no está configurado en este dispositivo."
+        try {
+            val mailError = FirebaseAccountRepository(app).createGuardianAccount(email, password)
+            if (mailError == null) {
+                "Cuenta de respaldo creada. Firebase aceptó la solicitud de verificación. Confirma el correo y toca «Vincular y recuperar»."
+            } else {
+                "La cuenta ya existe. " + firebaseAccountError(mailError, "Firebase no aceptó el envío de verificación.") +
+                    " Usa «Reenviar correo de verificación»."
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthException) {
+            when (e.errorCode) {
+                "ERROR_EMAIL_ALREADY_IN_USE" -> "Ese correo ya tiene cuenta en Firebase. Usa ‘Reenviar verificación’ o ‘Vincular y recuperar’."
+                "ERROR_WEAK_PASSWORD" -> "La contraseña debe tener al menos 6 caracteres."
+                "ERROR_INVALID_EMAIL" -> "Revisa el formato del correo."
+                else -> firebaseAccountError(e, "Firebase no pudo crear la cuenta.")
+            }
+        } catch (e: Exception) { firebaseAccountError(e, "No se pudo crear la cuenta en Firebase.") }
+    }
+
+    suspend fun resendGuardianVerification(email: String, password: String): String = withContext(Dispatchers.IO) {
+        val app = FirebaseApp.getApps(getApplication()).firstOrNull()
+            ?: return@withContext "Firebase aún no está configurado en este dispositivo."
+        try {
+            val alreadyVerified = FirebaseAccountRepository(app).resendGuardianVerification(email, password)
+            if (alreadyVerified) "Ese correo ya está verificado. Ahora toca ‘Vincular y recuperar’."
+            else "Firebase aceptó el reenvío a ${email.trim()}. Busca el mensaje en Spam, Promociones o la cuarentena de tu correo institucional."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) { firebaseAccountError(e, "Firebase no pudo reenviar la verificación.") }
+    }
+
+    suspend fun sendGuardianPasswordReset(email: String): String = withContext(Dispatchers.IO) {
+        val app = FirebaseApp.getApps(getApplication()).firstOrNull()
+            ?: return@withContext "Firebase aún no está configurado en este dispositivo."
+        try {
+            FirebaseAccountRepository(app).sendPasswordReset(email)
+            "Si el correo está registrado, Firebase enviará el enlace para restablecer la contraseña."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            firebaseAccountError(e, "Firebase rechazó la solicitud de restablecimiento.")
+        }
+    }
+
+    suspend fun connectGuardianCloudAccount(email: String, password: String, google: AuthCredential? = null): String {
+        val id = userId ?: return "Inicia sesión en tu cuenta local primero."
+        val app = FirebaseApp.getApps(getApplication()).firstOrNull()
+            ?: return "Firebase aún no está configurado en este dispositivo."
+        val accounts = FirebaseAccountRepository(app)
+        var connected = false
+        return try {
+            val status = withContext(Dispatchers.IO) { repo.syncStatus(id) }
+            if (status.linkState in setOf("DELETE_PENDING", "CLOUD_DATA_DELETED", "FIREBASE_DELETED")) {
+                return "Primero termina el proceso de eliminación de la cuenta vinculada."
+            }
+            val guardian = if (google == null) accounts.signInGuardian(email, password) else accounts.signInWithGoogle(google)
+            if (status.firebaseUid != null && guardian.uid != status.firebaseUid) {
+                return "Esa cuenta de Firebase no corresponde al respaldo vinculado. Usa el acceso que vinculaste originalmente."
+            }
+            if (accounts.verifyForBackup(guardian.uid) == null) {
+                return "Firebase todavía no reconoce este correo como verificado."
+            }
+            if (status.firebaseUid != null) {
+                connected = true
+                ProgressSyncWorker.enqueue(getApplication(), id)
+                refreshSyncStatus(id)
+                return "Sesión restablecida. Zentemi reanudará el respaldo pendiente."
+            }
+            val remote = FirebaseSyncClient(app).downloadExisting(guardian.uid)
+            awaitProgressWrites()
+            if (userId != id) return "Vuelve a abrir tu perfil antes de vincular el respaldo."
+            val previous = _progress.value
+            val merged = if (remote == null) previous else mergeRestoredProgress(previous, remote)
+            if (!withContext(Dispatchers.IO) { repo.linkFirebaseAccount(id, guardian.uid, merged) }) {
+                return "La cuenta de respaldo o el perfil local ya están vinculados en este celular."
+            }
+            connected = true
+            _progress.value = merged
+            refreshSyncStatus(id)
+            ProgressSyncWorker.enqueue(getApplication(), id)
+            "Cuenta vinculada. El progreso local y el respaldo se están combinando; los cambios pendientes se enviarán cuando haya conexión."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            firebaseAccountError(e, "No se pudo vincular la cuenta.")
+        } finally {
+            if (!connected) accounts.signOut()
+        }
+    }
+
+    suspend fun refreshSyncStatus() {
+        val localUserId = userId ?: return
+        refreshSyncStatus(localUserId)
+    }
+
+    suspend fun retryProgressSync(): String {
+        val id = userId ?: return "Inicia sesión en tu cuenta local primero."
+        val status = withContext(Dispatchers.IO) { repo.syncStatus(id) }
+        if (status.firebaseUid == null) return "Esta cuenta local todavía no está vinculada a un respaldo."
+        if (status.linkState in setOf("DELETE_PENDING", "CLOUD_DATA_DELETED", "FIREBASE_DELETED")) {
+            return "Primero termina el proceso de eliminación de la cuenta vinculada."
+        }
+        ProgressSyncWorker.enqueue(getApplication(), id)
+        return "Reintentando el respaldo. Los cambios siguen guardados en este dispositivo."
+    }
+
+    private suspend fun refreshSyncStatus(localUserId: Long) {
+        _syncStatus.value = withContext(Dispatchers.IO) { repo.syncStatus(localUserId) }
     }
 
     fun skipLesson(lesson: Lesson) = update { it.afterSkippingLesson(lesson.id) }

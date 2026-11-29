@@ -70,6 +70,7 @@ private val STRINGS = mapOf(
     "spanish_default" to Pair("Español (México)", "Spanish (Mexico)"),
     "english" to Pair("Inglés", "English"),
     "app_settings" to Pair("Ajustes de la aplicación", "App Settings"),
+    "dark_mode" to Pair("Modo oscuro", "Dark mode"),
 
     "your_achievements" to Pair("Tus logros", "Your Achievements"),
     "current_streak" to Pair("Racha actual", "Current streak"),

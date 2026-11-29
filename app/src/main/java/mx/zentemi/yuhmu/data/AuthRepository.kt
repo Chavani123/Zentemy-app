@@ -13,6 +13,8 @@ import mx.zentemi.yuhmu.security.PasswordHasher
 import mx.zentemi.yuhmu.security.SessionVault
 import mx.zentemi.yuhmu.security.Validators
 import java.security.SecureRandom
+import java.util.TimeZone
+import java.util.UUID
 
 sealed interface AuthResult {
     data class Success(val user: User, val recoveryCode: String? = null) : AuthResult
@@ -34,7 +36,7 @@ class AuthRepository(context: Context) {
         val passwordHash: String, val recoveryHash: String,
         val failedAttempts: Int, val lockedUntil: Long, val createdAt: Long
     ) {
-        fun toUser() = User(id, username, displayName, avatar, createdAt)
+        fun toUser() = User(id, username, displayName, avatar, createdAt, passwordHash == CLOUD_LOGIN)
     }
 
     // ------------------------------------------------------------------ registro
@@ -66,7 +68,7 @@ class AuthRepository(context: Context) {
         db.beginTransaction()
         try {
             userId = db.insertOrThrow("users", null, values)
-            db.execSQL("INSERT INTO user_progress(user_id) VALUES (?)", arrayOf<Any?>(userId))
+            db.execSQL("INSERT INTO user_progress(user_id, time_zone_id) VALUES (?,?)", arrayOf<Any?>(userId, TimeZone.getDefault().id))
             audit(db, userId, "REGISTER")
             db.setTransactionSuccessful()
         } finally {
@@ -77,6 +79,116 @@ class AuthRepository(context: Context) {
     }
 
     // ------------------------------------------------------------------ login
+    /** Abre el perfil del UID autenticado o guarda una copia local del respaldo confirmado. */
+    internal fun openCloudProfile(uid: String, backup: UserProgress?): AuthResult = safely {
+        val result = restoreCloudProfile(uid, backup)
+        if (result is AuthResult.Success) startSession(result.user.id)
+        result
+    }
+
+    internal fun restoreCloudProfile(uid: String, backup: UserProgress?): AuthResult = safely {
+        val db = helper.writableDatabase
+        val progressRepo = ProgressRepository(appContext)
+        var profile: User? = null
+        db.beginTransaction()
+        try {
+            val link = db.rawQuery(
+                "SELECT local_user_id, link_state FROM account_links WHERE firebase_uid = ?",
+                arrayOf(uid)
+            ).use { if (it.moveToFirst()) it.getLong(0) to it.getString(1) else null }
+            if (link != null) {
+                val (id, state) = link
+                if (state !in setOf("LINKED", "PENDING_BACKUP")) {
+                    return@safely AuthResult.Failure("Termina el proceso de eliminación desde el perfil original.")
+                }
+                profile = findById(db, id)?.toUser() ?: error("Perfil vinculado no disponible.")
+                if (backup != null && progressRepo.syncStatus(id).pendingCount == 0) {
+                    val local = progressRepo.load(id)
+                    val restored = mergeRestoredProgress(local, backup).copy(
+                        name = profile.displayName, selectedAvatar = profile.avatar, coins = backup.coins
+                    )
+                    progressRepo.save(id, restored, restored)
+                }
+            } else {
+                if (backup == null) return@safely AuthResult.Failure(
+                    "Esta cuenta todavía no tiene un respaldo disponible. En el celular donde estudiaste, entra a Perfil, vincula la cuenta y espera a que diga «Respaldo al día»."
+                )
+                val name = backup.name.trim().take(20).ifBlank { UserProgress().name }
+                val avatar = backup.selectedAvatar.takeIf { it in AVATARS } ?: AVATARS.first()
+                val now = System.currentTimeMillis()
+                val username = "respaldo-" + UUID.randomUUID()
+                val id = db.insertOrThrow("users", null, ContentValues().apply {
+                    put("username", username)
+                    put("display_name", name)
+                    put("avatar", avatar)
+                    put("password_hash", CLOUD_LOGIN)
+                    put("recovery_hash", CLOUD_LOGIN)
+                    put("created_at", now)
+                })
+                db.execSQL("INSERT INTO user_progress(user_id) VALUES (?)", arrayOf(id))
+                db.execSQL(
+                    "INSERT INTO account_links(local_user_id, firebase_uid, link_state, linked_at, verified_at) VALUES (?, ?, 'LINKED', ?, ?)",
+                    arrayOf(id, uid, now, now)
+                )
+                val restored = backup.copy(name = name, selectedAvatar = avatar)
+                progressRepo.save(id, restored, restored)
+                db.execSQL("UPDATE sync_metadata SET last_success_at = ? WHERE local_user_id = ?", arrayOf(now, id))
+                profile = User(id, username, name, avatar, now, usesCloudLogin = true)
+            }
+            audit(db, profile.id, "LOGIN_OK")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        AuthResult.Success(checkNotNull(profile))
+    }
+
+    /** Desconecta este perfil de la nube sin modificar su historial ni la copia remota. */
+    internal fun unlinkFirebaseAccount(
+        userId: Long,
+        expectedUid: String,
+        usernameRaw: String,
+        newPassword: String,
+    ): AuthResult = safely {
+        val db = helper.writableDatabase
+        val row = findById(db, userId) ?: return@safely AuthResult.Failure("Perfil no encontrado.")
+        val needsLocalLogin = row.passwordHash == CLOUD_LOGIN
+        val username = usernameRaw.trim()
+        val recovery = if (needsLocalLogin) {
+            Validators.username(username)?.let { return@safely AuthResult.Failure(it) }
+            Validators.password(newPassword, username)?.let { return@safely AuthResult.Failure(it) }
+            newRecoveryCode()
+        } else null
+        val localCredentials = recovery?.let { code ->
+            ContentValues().apply {
+                put("username", username)
+                put("password_hash", PasswordHasher.hash(newPassword.toCharArray()))
+                put("recovery_hash", PasswordHasher.hash(normalizeCode(code).toCharArray()))
+                put("failed_attempts", 0)
+                put("locked_until", 0)
+            }
+        }
+
+        db.beginTransaction()
+        try {
+            val removed = db.delete(
+                "account_links",
+                "local_user_id = ? AND firebase_uid = ? AND link_state IN ('LINKED', 'PENDING_BACKUP')",
+                arrayOf(userId.toString(), expectedUid)
+            )
+            if (removed == 0) return@safely AuthResult.Failure("El respaldo vinculado cambió. Revisa tu perfil y vuelve a intentarlo.")
+            if (localCredentials != null) db.update("users", localCredentials, "id = ?", arrayOf(userId.toString()))
+            db.delete("pending_sync_events", "local_user_id = ?", arrayOf(userId.toString()))
+            db.delete("sync_metadata", "local_user_id = ?", arrayOf(userId.toString()))
+            audit(db, userId, "BACKUP_UNLINKED")
+            val profile = checkNotNull(findById(db, userId)).toUser()
+            db.setTransactionSuccessful()
+            AuthResult.Success(profile, recovery)
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun login(usernameRaw: String, password: String): AuthResult = safely {
         val db = helper.writableDatabase
         val now = System.currentTimeMillis()
@@ -137,7 +249,7 @@ class AuthRepository(context: Context) {
         return try {
             val (userId, token) = vault.load() ?: return null
             helper.readableDatabase.rawQuery(
-                """SELECT u.id, u.username, u.display_name, u.avatar, u.created_at
+                """SELECT u.id, u.username, u.display_name, u.avatar, u.created_at, u.password_hash
                    FROM sessions s JOIN users u ON u.id = s.user_id
                    WHERE s.user_id = ? AND s.token_hash = ? AND s.expires_at > ?""",
                 arrayOf(userId.toString(), PasswordHasher.sha256Hex(token), System.currentTimeMillis().toString())
@@ -199,10 +311,17 @@ class AuthRepository(context: Context) {
     }
 
     /** Borra la cuenta y TODOS sus datos (derecho de cancelación). Las FK en cascada limpian el resto. */
-    fun deleteAccount(userId: Long, password: String): AuthResult = safely {
+    fun verifyLocalPassword(userId: Long, password: String): Boolean = try {
+        val row = findById(helper.readableDatabase, userId) ?: return false
+        PasswordHasher.verify(password.toCharArray(), row.passwordHash)
+    } catch (_: Exception) { false }
+
+    fun deleteAccount(userId: Long, password: String, cloudDeletionConfirmed: Boolean = false): AuthResult = safely {
         val db = helper.writableDatabase
         val row = findById(db, userId) ?: return@safely AuthResult.Failure("Cuenta no encontrada.")
-        if (!PasswordHasher.verify(password.toCharArray(), row.passwordHash)) {
+        val authorized = if (row.passwordHash == CLOUD_LOGIN) cloudDeletionConfirmed
+            else PasswordHasher.verify(password.toCharArray(), row.passwordHash)
+        if (!authorized) {
             audit(db, userId, "ACCOUNT_DELETE_FAIL")
             return@safely AuthResult.Failure("La contraseña no es correcta.")
         }
@@ -285,7 +404,7 @@ class AuthRepository(context: Context) {
         c.getString(5), c.getInt(6), c.getLong(7), c.getLong(8)
     )
 
-    private fun userFrom(c: Cursor) = User(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4))
+    private fun userFrom(c: Cursor) = User(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4), c.getString(5) == CLOUD_LOGIN)
 
     private fun newRecoveryCode(): String {
         val chars = CharArray(12) { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] }
@@ -310,6 +429,7 @@ class AuthRepository(context: Context) {
     }
 
     private companion object {
+        const val CLOUD_LOGIN = "firebase-only"
         const val MAX_ATTEMPTS = 5
         const val LOCK_MS = 5 * 60 * 1000L
         const val SESSION_MS = 30L * 24 * 60 * 60 * 1000

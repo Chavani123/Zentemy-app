@@ -70,8 +70,8 @@ fun HomeScreen(
     bottomBar: @Composable () -> Unit
 ) {
     val progress by vm.progress.collectAsState()
-    val categories = vm.content.categories.filterNot { it.id == "numeros" } + vm.content.categories.filter { it.id == "numeros" }
-    val homeLessons = categories.flatMap { vm.content.lessonsIn(it) }
+    val categories = remember(vm.content) { vm.content.categories.sortedBy { it.id == "numeros" } }
+    val homeLessons = remember(vm.content, categories) { categories.flatMap { vm.content.lessonsIn(it) } }
     val completed = progress.completedLessons
     val skipped = progress.skippedLessons
     var selectedLesson by remember { mutableStateOf<Lesson?>(null) }
@@ -105,9 +105,11 @@ fun HomeScreen(
     }
 
     TabScaffold(progress, bottomBar) { padding ->
+      Box(Modifier.padding(padding).fillMaxSize()) {
+        LearningPathBackdrop(Modifier.matchParentSize())
         LazyColumn(
             state = listState,
-            modifier = Modifier.padding(padding).fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)
         ) {
@@ -121,7 +123,7 @@ fun HomeScreen(
                     Modifier.fillMaxWidth(),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Brand.purple
+                    color = Brand.purpleText
                 )
                 Text(
                     "Avanza a tu ritmo. Puedes comenzar una lección o saltarla para continuar con la siguiente.",
@@ -162,6 +164,7 @@ fun HomeScreen(
                 item(key = "gap_${category.id}") { Spacer(Modifier.height(18.dp)) }
             }
         }
+      }
     }
 
     selectedLesson?.let { lesson ->
@@ -170,7 +173,7 @@ fun HomeScreen(
         val canSkip = lesson.id in unlocked && !alreadyCompleted && !alreadySkipped
         AlertDialog(
             onDismissRequest = { selectedLesson = null },
-            title = { Text(lesson.title, fontWeight = FontWeight.ExtraBold, color = Brand.purple) },
+            title = { Text(lesson.title, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText) },
             text = {
                 Text(
                     "${lesson.words.size} palabras para aprender. Puedes entrar y practicar ahora, o saltar esta unidad para desbloquear la siguiente.",
@@ -179,7 +182,7 @@ fun HomeScreen(
             },
             confirmButton = {
                 TextButton(onClick = { selectedLesson = null; onOpenLesson(lesson.id) }) {
-                    Text(if (alreadyCompleted || alreadySkipped) "Practicar" else "Comenzar", color = Brand.purple, fontWeight = FontWeight.Bold)
+                    Text(if (alreadyCompleted || alreadySkipped) "Practicar" else "Comenzar", color = Brand.purpleText, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -208,15 +211,15 @@ fun NumberSystemCard() {
     Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(34.dp).clip(CircleShape).background(Brand.lavender), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Calculate, contentDescription = null, tint = Brand.purple)
+                Icon(Icons.Filled.Calculate, contentDescription = null, tint = Brand.purpleText)
             }
-            Text("¿Cómo contamos en Yhụmụ?", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+            Text("¿Cómo contamos en Yhụmụ?", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
         }
         Text(
             "El sistema numérico usa una base vigesimal: el número 20, llamado ’Róte. Los números mayores se forman combinando veintes y unidades.",
             fontSize = 13.sp, lineHeight = 19.sp, color = Brand.ink
         )
-        Text("20 = ’Róte     ·     40 = 2 × 20     ·     60 = 3 × 20     ·     80 = 4 × 20", fontSize = 12.sp, lineHeight = 18.sp, color = Brand.purple, fontWeight = FontWeight.Bold)
+        Text("20 = ’Róte     ·     40 = 2 × 20     ·     60 = 3 × 20     ·     80 = 4 × 20", fontSize = 12.sp, lineHeight = 18.sp, color = Brand.purpleText, fontWeight = FontWeight.Bold)
         Text("Del 11 al 19 y del 21 al 39 se usa «ma» para sumar unidades. Del 41 al 49 se añade la unidad a la base de 40 sin ese conector.", fontSize = 12.sp, lineHeight = 18.sp, color = Brand.ink)
         Text(
             "El 50 (Ngú̱ pho) y el 100 tienen formas independientes en el material. Para cien, el vocabulario conserva las dos formas registradas.",
@@ -240,7 +243,7 @@ private fun Greeting(progress: UserProgress) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("¡Hola, ${progress.name}!", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
                 maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Text("Nivel ${progress.level()} · ${progress.levelTitle()}", fontSize = 13.sp, color = Brand.lavender, fontWeight = FontWeight.SemiBold)
+            Text("Nivel ${progress.level()} · ${progress.levelTitle()}", fontSize = 13.sp, color = Brand.onAccentSoft, fontWeight = FontWeight.SemiBold)
             ChunkyProgress(progress.levelProgress(), color = Brand.gold, height = 10.dp)
         }
     }
@@ -302,7 +305,7 @@ private fun PathNode(index: Int, state: NodeState, stars: Int, color: Color, edg
                     NodeState.DONE -> "Repasar lección ${index + 1}"
                     NodeState.SKIPPED -> "Repasar lección omitida ${index + 1}"
                 },
-                tint = if (state == NodeState.LOCKED) Brand.gray else if (state == NodeState.SKIPPED) Brand.purple else Color.White,
+                tint = if (state == NodeState.LOCKED) Brand.gray else if (state == NodeState.SKIPPED) Brand.purpleText else Color.White,
                 modifier = Modifier.size(38.dp)
             )
         }
@@ -332,10 +335,10 @@ private fun StartBubble() {
     Text(
         "¡EMPIEZA!",
         modifier = Modifier.offset(y = dy.dp)
-            .background(Color.White, RoundedCornerShape(12.dp))
+            .background(Brand.surface, RoundedCornerShape(12.dp))
             .border(2.dp, Brand.lavender, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 6.dp),
-        color = Brand.purple, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp
+        color = Brand.purpleText, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp
     )
     Spacer(Modifier.height(10.dp))
 }
@@ -365,7 +368,9 @@ fun DailyChallengeCard(done: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun DailyScreen(vm: YuhmuViewModel, onBack: () -> Unit) {
-    val questions: List<Question> = remember { vm.content.dailyQuestions(dayNumber()) }
+    val progress by vm.progress.collectAsState()
+    val profileDay = dayNumber(progress.timeZoneId)
+    val questions: List<Question> = remember(profileDay) { vm.content.dailyQuestions(profileDay) }
     FullScreen {
         ChallengeScreen(
             questions = questions,
@@ -404,7 +409,7 @@ fun LearnScreenAdaptabilityPreview() {
                 title = "Saludos y Frases",
                 words = 12,
                 icon = Icons.Filled.AutoAwesome,
-                color = Brand.purple,
+                color = Brand.purpleText,
                 edge = Brand.purpleDark
             )
             Row(

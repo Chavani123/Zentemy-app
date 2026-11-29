@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!--
-        SEGURIDAD: sin INTERNET (100 % offline, RF-08). Único permiso: RECORD_AUDIO, usado
-        solo cuando la persona toca el micrófono para practicar pronunciación; el audio se
-        analiza en el dispositivo, nunca se guarda ni se envía.
-    -->
+    <!-- El contenido educativo y el progreso local siguen disponibles sin red. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application

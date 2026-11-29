@@ -1,5 +1,7 @@
 package mx.zentemi.yuhmu.ui.auth
 
+import androidx.activity.compose.BackHandler
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -35,6 +38,7 @@ import mx.zentemi.yuhmu.security.Validators
 import mx.zentemi.yuhmu.ui.components.*
 import mx.zentemi.yuhmu.ui.theme.Brand
 import mx.zentemi.yuhmu.viewmodel.AuthViewModel
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------- piezas reutilizables
 
@@ -83,10 +87,10 @@ fun YuhmuTextField(
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Brand.purpleMid,
             unfocusedBorderColor = Brand.grayLight,
-            focusedLabelColor = Brand.purple,
-            cursorColor = Brand.purple,
-            focusedContainerColor = Color.White,
-            unfocusedContainerColor = Color.White
+            focusedLabelColor = Brand.purpleText,
+            cursorColor = Brand.purpleText,
+            focusedContainerColor = Brand.surface,
+            unfocusedContainerColor = Brand.surface
         )
     )
 }
@@ -98,8 +102,8 @@ private fun ErrorBanner(message: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = Brand.redDark)
-        Text(message, color = Brand.redDark, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = Brand.dangerText)
+        Text(message, color = Brand.dangerText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -144,9 +148,9 @@ private fun AuthScaffold(title: String, onBack: () -> Unit, content: @Composable
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás", tint = Brand.purple)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás", tint = Brand.purpleText)
             }
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
@@ -169,7 +173,7 @@ fun SplashScreen() {
 }
 
 @Composable
-fun WelcomeScreen(onStart: () -> Unit, onHaveAccount: () -> Unit) {
+fun WelcomeScreen(onStart: () -> Unit, onHaveAccount: () -> Unit, onCloudRecovery: () -> Unit) {
     Column(
         Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(Brand.purple, Brand.purpleMid)))
@@ -183,13 +187,75 @@ fun WelcomeScreen(onStart: () -> Unit, onHaveAccount: () -> Unit) {
         Text("Zentemi", fontSize = 46.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
         Text(
             "Aprende la lengua otomí de Ixtenco, Tlaxcala, jugando.",
-            fontSize = 17.sp, color = Brand.lavender, textAlign = TextAlign.Center,
+            fontSize = 17.sp, color = Brand.onAccentSoft, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp)
         )
         Spacer(Modifier.weight(1f))
-        ChunkyButton("Empezar", color = Color.White, edge = Brand.lavender, contentColor = Brand.purple, onClick = onStart)
+        ChunkyButton("Empezar", color = Color.White, edge = Brand.onAccentSoft, contentColor = Brand.purple, onClick = onStart)
         Spacer(Modifier.height(12.dp))
         ChunkyButton("Ya tengo una cuenta", color = Brand.purpleMid, edge = Brand.purpleDark, onClick = onHaveAccount)
+        TextButton(onClick = onCloudRecovery) {
+            Text("Recuperar progreso en otro celular", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun CloudRecoveryScreen(auth: AuthViewModel, onBack: () -> Unit) {
+    val busy by auth.busy.collectAsState()
+    val feedback by auth.error.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var pickingGoogle by remember { mutableStateOf(false) }
+    var googleError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { auth.clearError() }
+    val idle = !busy && !pickingGoogle
+    val canSignIn = idle && email.isNotBlank() && password.isNotEmpty()
+    BackHandler(enabled = !idle) {}
+
+    AuthScaffold("Entrar con mi respaldo", { if (idle) onBack() }) {
+        Text("Usa el acceso que vinculaste en tu otro celular.", color = Brand.ink, fontSize = 15.sp)
+        YuhmuTextField(email, { email = it }, "Correo de respaldo", leading = Icons.Filled.Email, maxLength = 254)
+        YuhmuTextField(
+            password, { password = it }, "Contraseña de respaldo", password = true, maxLength = 256,
+            imeAction = ImeAction.Done, onDone = { if (canSignIn) auth.loginWithBackup(email, password) }
+        )
+        ChunkyButton("Entrar y recuperar", enabled = canSignIn) {
+            googleError = null
+            auth.loginWithBackup(email, password)
+        }
+        if (isGoogleSignInConfigured(context)) {
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                enabled = idle,
+                onClick = {
+                    pickingGoogle = true
+                    googleError = null
+                    auth.clearError()
+                    scope.launch {
+                        try {
+                            pickGoogleAccount(context) { googleError = it }?.let {
+                                auth.loginWithBackup("", "", it)
+                            }
+                        } finally {
+                            pickingGoogle = false
+                        }
+                    }
+                }
+            ) { Text("Continuar con Google") }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        (googleError ?: feedback)?.let { ErrorBanner(it) }
+        TextButton(enabled = canSignIn, onClick = {
+            googleError = null
+            auth.resendBackupVerification(email, password)
+        }) { Text("Reenviar verificación") }
+        TextButton(enabled = idle && email.isNotBlank(), onClick = {
+            googleError = null
+            auth.resetBackupPassword(email)
+        }) { Text("Olvidé mi contraseña de respaldo") }
     }
 }
 
@@ -216,7 +282,7 @@ fun RegisterScreen(auth: AuthViewModel, onBack: () -> Unit) {
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(18.dp))
-                        .background(if (isSelected) Brand.lavender else Color.White)
+                        .background(if (isSelected) Brand.lavender else Brand.surface)
                         .border(2.dp, if (isSelected) Brand.purpleMid else Brand.grayLight, RoundedCornerShape(18.dp))
                         .clickable { avatar = ch.id }
                         .padding(8.dp),
@@ -240,7 +306,7 @@ fun RegisterScreen(auth: AuthViewModel, onBack: () -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(ch.characterName.split(" ").first(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Brand.purple)
+                    Text(ch.characterName.split(" ").first(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Brand.purpleText)
                 }
             }
         }
@@ -257,7 +323,7 @@ fun RegisterScreen(auth: AuthViewModel, onBack: () -> Unit) {
         if (mismatch) ErrorBanner("Las contraseñas no coinciden.")
         error?.let { ErrorBanner(it) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Filled.Shield, contentDescription = null, tint = Brand.purpleMid, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Shield, contentDescription = null, tint = Brand.accentText, modifier = Modifier.size(18.dp))
             Text(
                 "No pedimos correo ni datos personales. Tu cuenta y tu progreso se guardan sólo en este dispositivo.",
                 fontSize = 12.sp, color = Brand.gray
@@ -269,7 +335,7 @@ fun RegisterScreen(auth: AuthViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-fun LoginScreen(auth: AuthViewModel, onBack: () -> Unit, onRecover: () -> Unit) {
+fun LoginScreen(auth: AuthViewModel, onBack: () -> Unit, onRecover: () -> Unit, onCloudRecovery: () -> Unit) {
     val busy by auth.busy.collectAsState()
     val error by auth.error.collectAsState()
     var username by remember { mutableStateOf("") }
@@ -287,7 +353,10 @@ fun LoginScreen(auth: AuthViewModel, onBack: () -> Unit, onRecover: () -> Unit) 
         error?.let { ErrorBanner(it) }
         ChunkyButton("Entrar", enabled = canSubmit) { auth.login(username, password) }
         TextButton(onClick = onRecover, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text("¿Olvidaste tu contraseña?", color = Brand.purpleMid, fontWeight = FontWeight.Bold)
+            Text("¿Olvidaste tu contraseña?", color = Brand.accentText, fontWeight = FontWeight.Bold)
+        }
+        TextButton(onClick = onCloudRecovery, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text("Entrar con correo o recuperar progreso", color = Brand.accentText, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -329,7 +398,7 @@ fun RecoveryCodeScreen(code: String, onDone: () -> Unit) {
     ) {
         Spacer(Modifier.height(8.dp))
         Mascot(size = 110.dp, mood = Mood.CHEER)
-        Text("¡Guarda tu código secreto!", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple, textAlign = TextAlign.Center)
+        Text("¡Guarda tu código secreto!", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText, textAlign = TextAlign.Center)
         Text(
             "Si olvidas tu contraseña, este código es la única forma de recuperar tu cuenta. Anótalo en un papel y guárdalo con un adulto de confianza.",
             fontSize = 15.sp, color = Brand.ink, textAlign = TextAlign.Center
@@ -339,7 +408,7 @@ fun RecoveryCodeScreen(code: String, onDone: () -> Unit) {
                 .border(2.dp, Brand.purpleLight, RoundedCornerShape(18.dp)).padding(vertical = 22.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(code, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
+            Text(code, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
         }
         Text("No se volverá a mostrar y no lo compartas con nadie.", fontSize = 12.sp, color = Brand.gray, textAlign = TextAlign.Center)
         Row(

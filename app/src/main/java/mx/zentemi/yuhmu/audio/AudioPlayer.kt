@@ -359,8 +359,8 @@ class AudioPlayer(private val context: Context) {
     }
 
     fun play(idOrPath: String): Boolean {
-        val path = getAssetPath(idOrPath) ?: return false
         release()
+        val path = getAssetPath(idOrPath) ?: return false
         val next = MediaPlayer()
         return try {
             context.assets.openFd(path).use { fd ->

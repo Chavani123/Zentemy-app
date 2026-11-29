@@ -3,6 +3,8 @@ package mx.zentemi.yuhmu.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +13,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mx.zentemi.yuhmu.data.AuthRepository
 import mx.zentemi.yuhmu.data.AuthResult
+import mx.zentemi.yuhmu.data.FirebaseAccountRepository
+import mx.zentemi.yuhmu.data.FirebaseAccountDeletionException
+import mx.zentemi.yuhmu.data.ProgressRepository
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.AuthCredential
+import com.google.firebase.auth.FirebaseAuth
+import mx.zentemi.yuhmu.data.FirebaseSyncClient
+import mx.zentemi.yuhmu.data.firebaseAccountError
 import mx.zentemi.yuhmu.model.SecurityEvent
 import mx.zentemi.yuhmu.model.User
 
@@ -22,6 +32,7 @@ sealed interface AuthState {
 
 class AuthViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = AuthRepository(app)
+    private val progressRepo = ProgressRepository(app)
 
     private val _state = MutableStateFlow<AuthState>(AuthState.Loading)
     val state: StateFlow<AuthState> = _state.asStateFlow()
@@ -68,6 +79,66 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
 
     fun login(username: String, password: String) = submit { repo.login(username, password) }
 
+    fun loginWithBackup(email: String, password: String, google: AuthCredential? = null) {
+        val app = FirebaseApp.getApps(getApplication()).firstOrNull()
+        submitCloud("No se pudo recuperar el respaldo.") {
+            if (app == null) return@submitCloud "Firebase todavía no está configurado en esta instalación."
+            val accounts = FirebaseAccountRepository(app)
+            var opened = false
+            try {
+                val user = if (google == null) accounts.signInGuardian(email, password) else accounts.signInWithGoogle(google)
+                if (accounts.verifyForBackup(user.uid) == null) {
+                    return@submitCloud "El correo todavía no está verificado. Usa «Reenviar verificación» o entra con la cuenta de Google vinculada."
+                }
+                val backup = FirebaseSyncClient(app).downloadExisting(user.uid)
+                when (val result = withContext(Dispatchers.IO) { repo.openCloudProfile(user.uid, backup) }) {
+                    is AuthResult.Success -> {
+                        opened = true
+                        _state.value = AuthState.LoggedIn(result.user)
+                        null
+                    }
+                    is AuthResult.Failure -> result.message
+                }
+            } finally {
+                if (!opened) accounts.signOut()
+            }
+        }
+    }
+
+    fun resendBackupVerification(email: String, password: String) = submitCloud("No se pudo reenviar la verificación.") {
+        val app = FirebaseApp.getApps(getApplication()).firstOrNull()
+            ?: return@submitCloud "Firebase todavía no está configurado en esta instalación."
+        if (FirebaseAccountRepository(app).resendGuardianVerification(email, password)) {
+            "El correo ya está verificado. Toca «Entrar y recuperar»."
+        } else {
+            "Firebase aceptó el reenvío a ${email.trim()}. Busca el mensaje en Spam, Promociones o la cuarentena de tu correo institucional."
+        }
+    }
+
+    fun resetBackupPassword(email: String) = submitCloud("No se pudo solicitar el cambio de contraseña.") {
+        val app = FirebaseApp.getApps(getApplication()).firstOrNull()
+            ?: return@submitCloud "Firebase todavía no está configurado en esta instalación."
+        FirebaseAccountRepository(app).sendPasswordReset(email)
+        "Si el correo está registrado, Firebase enviará el enlace para cambiar la contraseña."
+    }
+
+    private fun submitCloud(fallback: String, action: suspend () -> String?) {
+        if (_busy.value || _state.value != AuthState.LoggedOut) return
+        _busy.value = true
+        _error.value = null
+        viewModelScope.launch {
+            try {
+                _error.value = action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = firebaseAccountError(e, fallback)
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
     fun recover(username: String, code: String, newPassword: String) =
         submit { repo.recover(username, code, newPassword) }
 
@@ -75,8 +146,48 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         val current = (_state.value as? AuthState.LoggedIn)?.user
         viewModelScope.launch {
             withContext(Dispatchers.IO) { repo.logout(current?.id) }
+            FirebaseApp.getApps(getApplication()).firstOrNull()?.let { FirebaseAuth.getInstance(it).signOut() }
             _recoveryCode.value = null
             _state.value = AuthState.LoggedOut
+        }
+    }
+
+    fun unlinkBackup(
+        expectedUid: String,
+        username: String,
+        newPassword: String,
+        awaitLocalWrites: suspend () -> Unit,
+        onDone: (String?) -> Unit,
+    ) {
+        val user = (_state.value as? AuthState.LoggedIn)?.user
+        if (user == null || _busy.value) {
+            onDone("No se puede desvincular en este momento. Vuelve a intentarlo.")
+            return
+        }
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                awaitLocalWrites()
+                val result = withContext(Dispatchers.IO) {
+                    repo.unlinkFirebaseAccount(user.id, expectedUid, username, newPassword)
+                }
+                when (result) {
+                    is AuthResult.Failure -> onDone(result.message)
+                    is AuthResult.Success -> {
+                        val app = FirebaseApp.getApps(getApplication()).firstOrNull()
+                        app?.let {
+                            val firebaseAuth = FirebaseAuth.getInstance(it)
+                            if (firebaseAuth.currentUser?.uid == expectedUid) firebaseAuth.signOut()
+                        }
+                        WorkManager.getInstance(getApplication()).cancelUniqueWork("zentemi-progress-sync-${user.id}")
+                        _recoveryCode.value = result.recoveryCode
+                        _state.value = AuthState.LoggedIn(result.user)
+                        onDone(null)
+                    }
+                }
+            } finally {
+                _busy.value = false
+            }
         }
     }
 
@@ -107,10 +218,48 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deleteAccount(password: String, onDone: (String?) -> Unit) {
+    fun deleteAccount(password: String, cloudEmail: String = "", cloudPassword: String = "", google: AuthCredential? = null, onDone: (String?) -> Unit) {
         val user = (_state.value as? AuthState.LoggedIn)?.user ?: return
         viewModelScope.launch {
-            val r = withContext(Dispatchers.IO) { repo.deleteAccount(user.id, password) }
+            val localPasswordValid = user.usesCloudLogin || withContext(Dispatchers.IO) { repo.verifyLocalPassword(user.id, password) }
+            if (!localPasswordValid) {
+                withContext(Dispatchers.IO) { repo.logEvent(user.id, "ACCOUNT_DELETE_FAIL") }
+                onDone("La contraseña local no es correcta.")
+                return@launch
+            }
+            val linkStatus = withContext(Dispatchers.IO) { progressRepo.syncStatus(user.id) }
+            val firebaseUid = linkStatus.firebaseUid
+            if (firebaseUid != null && linkStatus.linkState != "FIREBASE_DELETED") {
+                val app = FirebaseApp.getApps(getApplication()).firstOrNull()
+                if (app == null || (google == null && (cloudEmail.isBlank() || cloudPassword.isBlank()))) {
+                    onDone("Confirma el acceso a la cuenta de respaldo para poder eliminarla.")
+                    return@launch
+                }
+                withContext(Dispatchers.IO) { progressRepo.markAccountLinkState(user.id, "DELETE_PENDING") }
+                try {
+                    withContext(Dispatchers.IO) {
+                        WorkManager.getInstance(getApplication()).cancelUniqueWork("zentemi-progress-sync-${user.id}")
+                    }
+                    withContext(Dispatchers.IO) {
+                        FirebaseAccountRepository(app).deleteGuardianAccount(cloudEmail, cloudPassword, firebaseUid, google)
+                    }
+                    withContext(Dispatchers.IO) { progressRepo.markAccountLinkState(user.id, "FIREBASE_DELETED") }
+                } catch (e: FirebaseAccountDeletionException) {
+                    if (e.cloudDataDeleted) {
+                        withContext(Dispatchers.IO) { progressRepo.markAccountLinkState(user.id, "CLOUD_DATA_DELETED") }
+                        onDone("El respaldo ya se borró, pero Firebase no confirmó la eliminación de la cuenta. El progreso local se conserva; vuelve a intentar para terminar.")
+                    } else {
+                        onDone("No se completó el borrado remoto. Conservamos tu cuenta y el progreso local; revisa las credenciales o la conexión e inténtalo otra vez.")
+                    }
+                    return@launch
+                } catch (_: Exception) {
+                    onDone("No se completó el borrado remoto. Conservamos tu cuenta y el progreso local; inténtalo otra vez.")
+                    return@launch
+                }
+            }
+            val r = withContext(Dispatchers.IO) {
+                repo.deleteAccount(user.id, password, cloudDeletionConfirmed = firebaseUid != null)
+            }
             if (r is AuthResult.Success) {
                 _recoveryCode.value = null
                 _state.value = AuthState.LoggedOut

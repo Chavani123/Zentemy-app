@@ -1,7 +1,6 @@
 package mx.zentemi.yuhmu.ui.challenge
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -169,18 +168,12 @@ fun ChallengeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("NIVEL $levelNumber DE ${levelNames.size}", color = Brand.purple, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                    Text(levelNames[levelNumber - 1], color = Brand.purple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("NIVEL $levelNumber DE ${levelNames.size}", color = Brand.purpleText, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(levelNames[levelNumber - 1], color = Brand.purpleText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
             question.context?.takeIf { it.isNotBlank() }?.let { clue ->
-                Column(
-                    Modifier.fillMaxWidth().card(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text("PISTA EN CONTEXTO", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleMid, letterSpacing = 0.8.sp)
-                    Text(clue, fontSize = 15.sp, lineHeight = 21.sp, color = Brand.ink)
-                }
+                PracticeContext(clue)
             }
             if (showLearningSupport) {
                 question.word?.let { word ->
@@ -191,7 +184,7 @@ fun ChallengeScreen(
                     ) {
                         LearningIllustration(word, size = 58.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Aprende la palabra", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+                            Text("Aprende la palabra", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
                             Text(
                                 word.note?.takeIf { it.isNotBlank() } ?: "Fíjate en el ejemplo y en el tema para relacionar la palabra con su significado.",
                                 fontSize = 13.sp,
@@ -210,38 +203,19 @@ fun ChallengeScreen(
                 },
                 fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Mascot(
-                    size = 88.dp,
-                    mood = when {
-                        !checked -> Mood.HAPPY
-                        wasCorrect -> Mood.CHEER
-                        else -> Mood.SAD
-                    }
-                )
-                Row(
-                    Modifier.weight(1f)
-                        .background(Color.White, RoundedCornerShape(18.dp))
-                        .border(2.dp, Brand.lavender, RoundedCornerShape(18.dp))
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (question.kind != QuestionKind.LISTEN) {
-                        Text(
-                            question.prompt, Modifier.weight(1f),
-                            fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple
-                        )
-                    } else {
-                        Text(
-                            "Toca el altavoz para escuchar", Modifier.weight(1f),
-                            fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Brand.ink
-                        )
-                    }
-                    if (allowAudioPlayback && (question.kind == QuestionKind.LISTEN || audio.hasAudio(question.wordId))) {
-                        ChunkyCircle(size = 46.dp, face = Brand.purpleMid, rim = Brand.purpleMidDark, onClick = { audio.play(question.wordId) }) {
-                            Icon(Icons.Filled.VolumeUp, contentDescription = "Escuchar", tint = Color.White, modifier = Modifier.size(24.dp))
-                        }
+            val listening = question.kind == QuestionKind.LISTEN
+            PracticePrompt(
+                text = if (listening) "Toca el altavoz para escuchar" else question.prompt,
+                mood = when {
+                    !checked -> Mood.HAPPY
+                    wasCorrect -> Mood.CHEER
+                    else -> Mood.SAD
+                },
+                isInstruction = listening
+            ) {
+                if (allowAudioPlayback && (listening || audio.hasAudio(question.wordId))) {
+                    ChunkyCircle(size = 46.dp, face = Brand.purpleMid, rim = Brand.purpleMidDark, onClick = { audio.play(question.wordId) }) {
+                        Icon(Icons.Filled.VolumeUp, contentDescription = "Escuchar", tint = Color.White, modifier = Modifier.size(24.dp))
                     }
                 }
             }
@@ -254,7 +228,7 @@ fun ChallengeScreen(
 
         // Panel inferior: comprobar / retroalimentación
         val panelColor = when {
-            !checked -> Color.White
+            !checked -> Brand.surface
             wasCorrect -> Brand.greenLight
             else -> Brand.redLight
         }
@@ -277,7 +251,7 @@ fun ChallengeScreen(
                             color = if (wasCorrect) Brand.greenDark else Brand.orange
                         )
                         if (wasCorrect && combo >= 2) {
-                            Text("¡Combo x$combo!", fontSize = 14.sp, color = Brand.greenDark, fontWeight = FontWeight.Bold)
+                            Text("¡Combo x$combo!", fontSize = 14.sp, color = Brand.successText, fontWeight = FontWeight.Bold)
                         } else if (!wasCorrect) {
                             Text("Puedes intentarlo tantas veces como necesites.", fontSize = 13.sp, color = Brand.ink)
                         }
@@ -305,7 +279,7 @@ fun ChallengeScreen(
             title = { Text("¿Salir de la práctica?", fontWeight = FontWeight.ExtraBold) },
             text = { Text("Perderás el progreso de esta sesión.") },
             confirmButton = { TextButton(onClick = { confirmExit = false; onClose() }) { Text("Salir", color = Brand.red, fontWeight = FontWeight.Bold) } },
-            dismissButton = { TextButton(onClick = { confirmExit = false }) { Text("Seguir", color = Brand.purple, fontWeight = FontWeight.Bold) } }
+            dismissButton = { TextButton(onClick = { confirmExit = false }) { Text("Seguir", color = Brand.purpleText, fontWeight = FontWeight.Bold) } }
         )
     }
 }

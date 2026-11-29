@@ -62,7 +62,7 @@ fun DictionaryScreen(vm: YuhmuViewModel, bottomBar: @Composable () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Brand.purple) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Brand.purpleText) },
                 placeholder = { Text("Busca en español o Yuhmu") }
             )
             Text(
@@ -93,8 +93,8 @@ private fun DictionaryWordCard(word: Word, category: String) {
     ) {
         LearningIllustration(word, size = 62.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(category.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleMid)
-            Text(word.yuhmu, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+            Text(category.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Brand.accentText)
+            Text(word.yuhmu, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
             Text(word.spanish, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Brand.ink)
             word.context?.let {
                 Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Brand.gray)

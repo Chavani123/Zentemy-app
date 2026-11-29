@@ -18,8 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +37,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import mx.zentemi.yuhmu.model.User
 import mx.zentemi.yuhmu.ui.auth.LoginScreen
+import mx.zentemi.yuhmu.ui.auth.CloudRecoveryScreen
 import mx.zentemi.yuhmu.ui.auth.RecoverScreen
 import mx.zentemi.yuhmu.ui.auth.RecoveryCodeScreen
 import mx.zentemi.yuhmu.ui.auth.RegisterScreen
@@ -63,10 +65,14 @@ import mx.zentemi.yuhmu.viewmodel.YuhmuViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FirebaseBootstrap.initialize(this)
         enableEdgeToEdge()
         setContent {
-            YuhmuTheme {
-                YuhmuRoot()
+            YuhmuRoot { dark ->
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
             }
         }
     }
@@ -91,33 +97,38 @@ private object Routes {
     const val REGISTER = "register"
     const val LOGIN = "login"
     const val RECOVER = "recover"
+    const val CLOUD_RECOVERY = "cloudRecovery"
 }
 
 /** Raíz: decide entre carga, acceso (login/registro), código de recuperación o la app. */
 @Composable
-private fun YuhmuRoot() {
+private fun YuhmuRoot(updateSystemBars: (Boolean) -> Unit) {
     val auth: AuthViewModel = viewModel()
     val vm: YuhmuViewModel = viewModel()
     val state by auth.state.collectAsStateWithLifecycle()
     val recoveryCode by auth.recoveryCode.collectAsStateWithLifecycle()
     val currentLang by vm.language.collectAsStateWithLifecycle()
+    val darkMode by vm.darkMode.collectAsStateWithLifecycle()
 
-    CompositionLocalProvider(LocalAppLanguage provides currentLang) {
-        LaunchedEffect(state) {
-            when (val s = state) {
-                is AuthState.LoggedIn -> vm.bindUser(s.user)
-                AuthState.LoggedOut -> vm.unbind()
-                AuthState.Loading -> Unit
+    SideEffect { updateSystemBars(darkMode) }
+    YuhmuTheme(dark = darkMode) {
+        CompositionLocalProvider(LocalAppLanguage provides currentLang) {
+            LaunchedEffect(state) {
+                when (val s = state) {
+                    is AuthState.LoggedIn -> vm.bindUser(s.user)
+                    AuthState.LoggedOut -> vm.unbind()
+                    AuthState.Loading -> Unit
+                }
             }
-        }
 
-        when (val s = state) {
-            AuthState.Loading -> SplashScreen()
-            AuthState.LoggedOut -> AuthFlow(auth)
-            is AuthState.LoggedIn -> {
-                val code = recoveryCode
-                if (code != null) RecoveryCodeScreen(code) { auth.dismissRecoveryCode() }
-                else MainFlow(s.user, auth, vm)
+            when (val s = state) {
+                AuthState.Loading -> SplashScreen()
+                AuthState.LoggedOut -> AuthFlow(auth)
+                is AuthState.LoggedIn -> {
+                    val code = recoveryCode
+                    if (code != null) RecoveryCodeScreen(code) { auth.dismissRecoveryCode() }
+                    else MainFlow(s.user, auth, vm)
+                }
             }
         }
     }
@@ -130,12 +141,21 @@ private fun AuthFlow(auth: AuthViewModel) {
         composable(Routes.WELCOME) {
             WelcomeScreen(
                 onStart = { nav.navigate(Routes.REGISTER) },
-                onHaveAccount = { nav.navigate(Routes.LOGIN) }
+                onHaveAccount = { nav.navigate(Routes.LOGIN) },
+                onCloudRecovery = { nav.navigate(Routes.CLOUD_RECOVERY) }
             )
+        }
+        composable(Routes.CLOUD_RECOVERY) {
+            CloudRecoveryScreen(auth) { nav.popBackStack() }
         }
         composable(Routes.REGISTER) { RegisterScreen(auth) { nav.popBackStack() } }
         composable(Routes.LOGIN) {
-            LoginScreen(auth, onBack = { nav.popBackStack() }, onRecover = { nav.navigate(Routes.RECOVER) })
+            LoginScreen(
+                auth,
+                onBack = { nav.popBackStack() },
+                onRecover = { nav.navigate(Routes.RECOVER) },
+                onCloudRecovery = { nav.navigate(Routes.CLOUD_RECOVERY) }
+            )
         }
         composable(Routes.RECOVER) { RecoverScreen(auth) { nav.popBackStack() } }
     }
@@ -252,7 +272,7 @@ private fun MainBottomBar(nav: NavController) {
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
 
-    NavigationBar(containerColor = Color.White) {
+    NavigationBar(containerColor = Brand.surface) {
         TABS.forEach { tab ->
             val title = tab.labelKey.tr()
             val selected = current == tab.route || (tab.route == Routes.CULTURE && current == Routes.DICTIONARY)
@@ -270,8 +290,8 @@ private fun MainBottomBar(nav: NavController) {
                 icon = { Icon(tab.icon, contentDescription = title) },
                 label = { Text(title, fontWeight = FontWeight.Bold) },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = Brand.purple,
-                    selectedTextColor = Brand.purple,
+                    selectedIconColor = Brand.purpleText,
+                    selectedTextColor = Brand.purpleText,
                     unselectedIconColor = Brand.gray,
                     unselectedTextColor = Brand.gray,
                     indicatorColor = Brand.lavender

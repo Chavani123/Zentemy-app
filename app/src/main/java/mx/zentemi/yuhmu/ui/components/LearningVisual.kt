@@ -30,7 +30,7 @@ fun LearningIllustration(word: Word, size: Dp = 78.dp) {
             .border(1.dp, Brand.purpleLight, RoundedCornerShape(22.dp)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = Brand.purple, modifier = Modifier.size(size * 0.5f))
+        Icon(icon, contentDescription = null, tint = Brand.purpleText, modifier = Modifier.size(size * 0.5f))
     }
 }
 

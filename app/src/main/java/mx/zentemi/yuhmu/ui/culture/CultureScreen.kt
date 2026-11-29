@@ -61,7 +61,7 @@ fun CultureScreen(vm: YuhmuViewModel, bottomBar: @Composable () -> Unit, onOpenD
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Mascot(size = 110.dp, mood = Mood.CHEER)
-            Text("Cultura Yuhmu", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+            Text("Cultura Yuhmu", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
             Text("Ixtenco, Tlaxcala", fontSize = 14.sp, color = Brand.gray)
 
             Row(
@@ -70,7 +70,7 @@ fun CultureScreen(vm: YuhmuViewModel, bottomBar: @Composable () -> Unit, onOpenD
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(Modifier.size(44.dp).clip(CircleShape).background(Brand.lavender), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.MenuBook, contentDescription = null, tint = Brand.purple)
+                    Icon(Icons.Filled.MenuBook, contentDescription = null, tint = Brand.purpleText)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Diccionario Yuhmu", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink)

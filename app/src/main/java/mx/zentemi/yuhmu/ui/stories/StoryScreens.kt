@@ -152,7 +152,7 @@ fun StoryScreen(storyId: String, vm: YuhmuViewModel, onBack: () -> Unit) {
                                     }
                                     append(scene.text.substring(last))
                                 },
-                                Modifier.weight(1f).background(Color.White, RoundedCornerShape(18.dp))
+                                Modifier.weight(1f).background(Brand.surface, RoundedCornerShape(18.dp))
                                     .border(2.dp, c1.copy(alpha = 0.4f), RoundedCornerShape(18.dp)).padding(14.dp),
                                 fontSize = 18.sp, lineHeight = 26.sp, color = Brand.ink, fontWeight = FontWeight.SemiBold
                             )
@@ -165,9 +165,9 @@ fun StoryScreen(storyId: String, vm: YuhmuViewModel, onBack: () -> Unit) {
                                         .clickable { vm.audio.play(w.id) }.padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Filled.VolumeUp, null, tint = Brand.purple, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.VolumeUp, null, tint = Brand.purpleText, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("${w.yuhmu} = ${w.spanish}", color = Brand.purple, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text("${w.yuhmu} = ${w.spanish}", color = Brand.purpleText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 }
                             }
                         }
@@ -189,11 +189,11 @@ fun StoryScreen(storyId: String, vm: YuhmuViewModel, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            Column(Modifier.fillMaxWidth().background(if (answered) Brand.greenLight else Color.White).padding(20.dp, 14.dp)) {
+            Column(Modifier.fillMaxWidth().background(if (answered) Brand.greenLight else Brand.surface).padding(20.dp, 14.dp)) {
                 if (answered) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.CheckCircle, null, tint = Brand.greenDark, modifier = Modifier.size(30.dp))
-                        Text("¡Muy bien!", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = Brand.greenDark)
+                        Icon(Icons.Filled.CheckCircle, null, tint = Brand.successText, modifier = Modifier.size(30.dp))
+                        Text("¡Muy bien!", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = Brand.successText)
                     }
                     Spacer(Modifier.height(10.dp))
                 }

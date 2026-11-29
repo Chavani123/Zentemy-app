@@ -1,0 +1,57 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+
+    match /users/{uid} {
+      allow read, write: if false;
+
+      // Conserva el formato de progreso usado por Zentemi en el proyecto Firebase existente.
+      match /data/{documentId} {
+        allow read, delete: if signedOwner(uid) && documentId == 'progress';
+        allow create, update: if signedOwner(uid)
+          && documentId == 'progress'
+          && request.resource.data.keys().hasOnly(['json', 'schema', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['json', 'schema', 'updatedAt'])
+          && request.resource.data.json is string
+          && request.resource.data.json.size() <= 900000
+          && request.resource.data.schema == 1
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      match /syncEvents/{eventId} {
+        allow read: if signedOwner(uid);
+        allow create: if signedOwner(uid)
+          && request.resource.data.keys().hasOnly(['eventId', 'eventType', 'createdAt', 'processedAt'])
+          && request.resource.data.eventId == eventId
+          && request.resource.data.eventType in ['progress_delta', 'progress_snapshot', 'progress_reset']
+          && request.resource.data.createdAt is int
+          && request.resource.data.processedAt == request.time;
+        allow update: if false;
+        allow delete: if signedOwner(uid);
+      }
+
+      match /dailyCompletions/{day} {
+        allow read: if signedOwner(uid);
+        allow create: if signedOwner(uid)
+          && request.resource.data.keys().hasOnly(['day', 'createdAt'])
+          && request.resource.data.day == day
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if signedOwner(uid);
+      }
+
+      match /{document=**} {
+        allow read, write: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

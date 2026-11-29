@@ -3,6 +3,7 @@ package mx.zentemi.yuhmu.ui.components
 import android.app.Activity
 import android.content.pm.ApplicationInfo
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -12,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,13 +47,15 @@ import mx.zentemi.yuhmu.data.currentStreak
 import mx.zentemi.yuhmu.data.level
 import mx.zentemi.yuhmu.model.ChallengeResult
 import mx.zentemi.yuhmu.ui.theme.Brand
+import mx.zentemi.yuhmu.ui.trophies.achievementTitle
 
 // ---------------------------------------------------------------- modificadores
 
-/** Tarjeta blanca con borde lavanda. */
+/** Tarjeta con superficie y borde de la paleta activa. */
+@Composable
 fun Modifier.card(): Modifier = this
     .shadow(6.dp, RoundedCornerShape(20.dp), ambientColor = Brand.purpleMid, spotColor = Brand.purpleMid)
-    .background(Color.White, RoundedCornerShape(20.dp))
+    .background(Brand.surface, RoundedCornerShape(20.dp))
     .border(2.dp, Brand.lavender, RoundedCornerShape(20.dp))
     .padding(16.dp)
 
@@ -168,11 +173,11 @@ private data class OptionColors(val bg: Color, val border: Color, val textColor:
 @Composable
 fun OptionCard(text: String, state: OptionState, enabled: Boolean, onClick: () -> Unit) {
     val (bg, border, textColor) = when (state) {
-        OptionState.IDLE -> OptionColors(Color.White, Brand.grayLight, Brand.ink)
-        OptionState.SELECTED -> OptionColors(Brand.lavender, Brand.purpleMid, Brand.purple)
-        OptionState.CORRECT -> OptionColors(Brand.greenLight, Brand.green, Brand.greenDark)
-        OptionState.WRONG -> OptionColors(Brand.redLight, Brand.red, Brand.redDark)
-        OptionState.DIM -> OptionColors(Color.White, Brand.grayLight, Brand.gray)
+        OptionState.IDLE -> OptionColors(Brand.surface, Brand.grayLight, Brand.ink)
+        OptionState.SELECTED -> OptionColors(Brand.lavender, Brand.purpleMid, Brand.purpleText)
+        OptionState.CORRECT -> OptionColors(Brand.greenLight, Brand.green, Brand.successText)
+        OptionState.WRONG -> OptionColors(Brand.redLight, Brand.red, Brand.dangerText)
+        OptionState.DIM -> OptionColors(Brand.surface, Brand.grayLight, Brand.gray)
     }
     val shape = RoundedCornerShape(16.dp)
     Box(
@@ -266,15 +271,6 @@ fun TabScaffold(
             topBar = {
                 Surface(color = Color.Transparent) {
                     Column(Modifier.statusBarsPadding()) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(Brand.green))
-                            Text("ZENTEMI", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, letterSpacing = 1.6.sp, color = Brand.purple)
-                            Text("· Yhụmụ", fontWeight = FontWeight.Medium, fontSize = 12.sp, color = Brand.gray)
-                        }
                         StatsBar(
                             progress.currentStreak(), progress.points, progress.coins, progress.level(),
                         )
@@ -313,8 +309,8 @@ fun YuhmuScaffold(
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
-                            titleContentColor = Brand.purple,
-                            navigationIconContentColor = Brand.purple,
+                            titleContentColor = Brand.purpleText,
+                            navigationIconContentColor = Brand.purpleText,
                         ),
                     )
                     progress?.let {
@@ -344,7 +340,11 @@ fun ResultContent(
     pendingAchievementIDs: List<String> = emptyList(),
     onClearAchievements: () -> Unit = {},
 ) {
-    var showAchievements by remember(result) { mutableStateOf(value = false) }
+    val finish = {
+        if (pendingAchievementIDs.isNotEmpty()) onClearAchievements()
+        onClose()
+    }
+    BackHandler(onBack = finish)
     val title = when (result.stars) {
         3 -> "¡Increíble!"
         2 -> "¡Muy bien!"
@@ -352,68 +352,73 @@ fun ResultContent(
         else -> "¡Sigue practicando!"
     }
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Spacer(Modifier.weight(1f))
-        Mascot(size = 150.dp, mood = if (result.stars > 0) Mood.CHEER else Mood.SAD)
-        Text(title, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
-        Row {
-            repeat(3) { i ->
-                Icon(
-                    if (i < result.stars) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                    contentDescription = null,
-                    tint = Brand.gold,
-                    modifier = Modifier.size(44.dp),
-                )
-            }
-        }
-        if (result.previousBestStars > result.stars) {
-            Text("Tu mejor calificación guardada sigue siendo de ${result.previousBestStars} estrellas.", textAlign = TextAlign.Center, color = Brand.purple)
-        }
-        if ((result.earnedXP == 0) && (result.coinsAward == 0)) {
-            Text("Repetición: se conserva la mejor calificación, sin XP ni Monedas nuevas.", textAlign = TextAlign.Center, color = Brand.gray)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ResultStat("XP", "+${result.earnedXP}", Brand.goldDark, Modifier.weight(1f))
-            ResultStat("MONEDAS", "+${result.coinsAward}", Brand.orange, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ResultStat("ACIERTOS", "${result.correct}/${result.total}", Brand.greenDark, Modifier.weight(1f))
-            ResultStat("COMBO", "x${result.bestCombo}", Brand.purpleMid, Modifier.weight(1f))
-        }
-        Spacer(Modifier.weight(1f))
-        ChunkyButton("Continuar") {
-            if (pendingAchievementIDs.isNotEmpty()) showAchievements = true else onClose()
-        }
-    }
-    if (showAchievements) AlertDialog(
-        onDismissRequest = { showAchievements = false },
-        title = { Text("¡Nuevo logro desbloqueado!", color = Brand.purple, fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                pendingAchievementIDs.forEach { id ->
-                    Text("🏆 ${id.replace('_', ' ')}", color = Brand.ink, fontWeight = FontWeight.Bold)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+        ) {
+            Mascot(size = 112.dp, mood = if (result.stars > 0) Mood.CHEER else Mood.SAD)
+            Text(title, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText, textAlign = TextAlign.Center)
+            Row {
+                repeat(3) { i ->
+                    Icon(
+                        if (i < result.stars) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = null,
+                        tint = Brand.gold,
+                        modifier = Modifier.size(44.dp),
+                    )
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { onClearAchievements(); onClose() }) { Text("Continuar", color = Brand.purple, fontWeight = FontWeight.Bold) } },
-    )
+            if (pendingAchievementIDs.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Logros desbloqueados", fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
+                    pendingAchievementIDs.distinct().forEach { id ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = Brand.goldDark)
+                            Text(achievementTitle(id), color = Brand.ink, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            if (result.previousBestStars > result.stars) {
+                Text("Tu mejor calificación guardada sigue siendo de ${result.previousBestStars} estrellas.", textAlign = TextAlign.Center, color = Brand.purpleText)
+            }
+            if ((result.earnedXP == 0) && (result.coinsAward == 0)) {
+                Text("Repetición: se conserva la mejor calificación, sin XP ni Monedas nuevas.", textAlign = TextAlign.Center, color = Brand.gray)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ResultStat("XP", "+${result.earnedXP}", Brand.goldDark, Modifier.weight(1f))
+                ResultStat("MONEDAS", "+${result.coinsAward}", Brand.orange, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ResultStat("ACIERTOS", "${result.correct}/${result.total}", Brand.greenDark, Modifier.weight(1f))
+                ResultStat("COMBO", "x${result.bestCombo}", Brand.purpleMid, Modifier.weight(1f))
+            }
+        }
+        ChunkyButton("Continuar", modifier = Modifier.padding(top = 8.dp, bottom = 16.dp), onClick = finish)
+    }
 }
 
 @Composable
 private fun ResultStat(label: String, value: String, color: Color, modifier: Modifier) {
+    val valueColor = when (color) {
+        Brand.greenDark -> Brand.successText
+        Brand.purpleMid -> Brand.accentText
+        else -> color
+    }
     Column(modifier.clip(RoundedCornerShape(16.dp)).background(color).padding(2.dp)) {
         Text(
             label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
         )
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(vertical = 16.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Brand.surface).padding(vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(value, color = color, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text(value, color = valueColor, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         }
     }
 }

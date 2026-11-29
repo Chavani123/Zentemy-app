@@ -3,3 +3,9 @@ app/build/
 .gradle/
 .idea/
 local.properties
+app/google-services.json
+functions/node_modules/
+functions/lib/
+.firebase/
+firebase-debug.log
+firestore-debug.log

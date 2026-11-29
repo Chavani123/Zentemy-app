@@ -60,7 +60,7 @@ fun GamesScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Mascot(size = 70.dp, mood = Mood.CHEER, character = progress.avatarCharacter())
                 Column {
-                    Text("¡Hora de jugar!", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+                    Text("¡Hora de jugar!", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
                     Text("Practica, descubre y gana puntos", fontSize = 14.sp, color = Brand.gray)
                 }
             }
@@ -69,7 +69,7 @@ fun GamesScreen(
             GameCard(Icons.Filled.LibraryMusic, "Biblioteca de audios", "Explora las grabaciones por tema y escúchalas", Brand.purple, Brand.purpleDark, onOpenAudioLibrary)
             GameCard(Icons.Filled.FlashOn, "Retos de vocabulario", "Cinco niveles de traducción, contexto y escucha", Color(0xFFB0368F), Color(0xFF8A2670)) { onPick("challenge") }
 
-            Text("Otras actividades", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+            Text("Otras actividades", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
             DailyChallengeCard(done = progress.dailyDone(), onClick = onOpenDaily)
             GameCard(Icons.Filled.Calculate, "Números en Yhụmụ", "Aprende a contar y avanza por sus niveles", Brand.orange, Color(0xFFD97A00), onOpenNumbers)
             StoriesRow(progress.storiesDone, onOpenStory)
@@ -130,8 +130,8 @@ private fun SetupRow(icon: ImageVector, title: String, tint: Color, completed: B
         Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Brand.ink, modifier = Modifier.weight(1f))
         if (completed) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Brand.greenDark, modifier = Modifier.size(18.dp))
-                Text("Completado", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Brand.greenDark)
+                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Brand.successText, modifier = Modifier.size(18.dp))
+                Text("Completado", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Brand.successText)
             }
         } else Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Brand.grayEdge)
     }
@@ -208,7 +208,7 @@ fun AudioLibraryScreen(vm: YuhmuViewModel, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Brand.purple) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Brand.purpleText) },
                 placeholder = { Text("Busca una palabra o categoría") }
             )
             Text(
@@ -229,7 +229,7 @@ fun AudioLibraryScreen(vm: YuhmuViewModel, onBack: () -> Unit) {
                             Modifier.padding(start = 4.dp, top = 8.dp),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Brand.purple
+                            color = Brand.purpleText
                         )
                     }
                     items(itemsInSection, key = { it.path }) { recording ->
@@ -252,18 +252,18 @@ private fun AudioRecordingRow(recording: AudioCatalogItem, vm: YuhmuViewModel) {
             Modifier.size(46.dp).clip(CircleShape).background(Brand.lavender),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = Brand.purple, modifier = Modifier.size(26.dp))
+            Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = Brand.purpleText, modifier = Modifier.size(26.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(recording.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Brand.ink)
             if (!recording.yuhmu.isNullOrBlank()) {
-                Text(recording.yuhmu, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Brand.purple)
+                Text(recording.yuhmu, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Brand.purpleText)
             }
             if (recording.isAlternative) Text("Grabación alternativa", fontSize = 11.sp, color = Brand.gray)
             recording.note?.let { Text(it, fontSize = 11.sp, lineHeight = 15.sp, color = Brand.gray) }
         }
         IconButton(onClick = { vm.audio.play(recording.path) }) {
-            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Reproducir ${recording.title}", tint = Brand.purple)
+            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Reproducir ${recording.title}", tint = Brand.purpleText)
         }
     }
 }
@@ -294,7 +294,7 @@ fun NumberLessonsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             NumberSystemCard()
-            Text("Tu recorrido de números", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+            Text("Tu recorrido de números", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
             Text("Cada unidad tiene palabras nuevas y un pequeño reto para practicar.", fontSize = 13.sp, color = Brand.gray)
             lessons.forEachIndexed { index, lesson ->
                 val isDone = lesson.id in completed
@@ -324,7 +324,7 @@ fun NumberLessonsScreen(
                                 else -> Icons.Filled.Lock
                             },
                             contentDescription = null,
-                            tint = when { isSkipped -> Brand.purple; !isUnlocked -> Brand.gray; else -> Color.White }
+                            tint = when { isSkipped -> Brand.purpleText; !isUnlocked -> Brand.gray; else -> Color.White }
                         )
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -347,11 +347,11 @@ fun NumberLessonsScreen(
         val canSkip = lesson.id in unlocked && !alreadyCompleted && !alreadySkipped
         AlertDialog(
             onDismissRequest = { selectedLesson = null },
-            title = { Text(lesson.title, fontWeight = FontWeight.ExtraBold, color = Brand.purple) },
+            title = { Text(lesson.title, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText) },
             text = { Text("Puedes comenzar esta unidad o saltarla para desbloquear el siguiente nivel.", color = Brand.ink) },
             confirmButton = {
                 TextButton(onClick = { selectedLesson = null; onOpenLesson(lesson.id) }) {
-                    Text(if (alreadyCompleted || alreadySkipped) "Practicar" else "Comenzar", color = Brand.purple, fontWeight = FontWeight.Bold)
+                    Text(if (alreadyCompleted || alreadySkipped) "Practicar" else "Comenzar", color = Brand.purpleText, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {

@@ -5,6 +5,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.Date
 
 @Serializable
 data class UserProgress(
@@ -14,6 +15,7 @@ data class UserProgress(
     val streak: Int = 0,
     val bestStreak: Int = 0,
     val lastActiveDay: String? = null,
+    val timeZoneId: String = TimeZone.getDefault().id,
     val completedLessons: Map<String, Int> = emptyMap(),   // lessonId -> estrellas (1..3)
     val skippedLessons: Set<String> = emptySet(),
     val skippedSections: Set<String> = emptySet(),
@@ -40,16 +42,25 @@ const val LEVEL_STEP = 150
 const val MAX_LEVEL = 11
 val LEVEL_TITLES = listOf("Semilla", "Brote", "Retoño", "Milpa", "Maíz tierno", "Jilote", "Mazorca", "Cosecha", "Sabio de Ixtenco", "Voz del Yhụmụ", "Guardián Zentemi")
 
-fun dayString(offsetDays: Int = 0): String {
-    val cal = Calendar.getInstance()
+fun dayString(offsetDays: Int = 0, timeZoneId: String = TimeZone.getDefault().id): String {
+    val zone = TimeZone.getTimeZone(timeZoneId)
+    val cal = Calendar.getInstance(zone)
     cal.add(Calendar.DAY_OF_YEAR, offsetDays)
-    return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }.format(cal.time)
 }
 
-/** Número de día desde 1970 en la zona horaria local. */
-fun dayNumber(): Int {
-    val now = System.currentTimeMillis()
-    return ((now + TimeZone.getDefault().getOffset(now)) / 86_400_000L).toInt()
+internal fun dayStringAt(epochMillis: Long, timeZoneId: String): String {
+    val zone = TimeZone.getTimeZone(timeZoneId)
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }.format(Date(epochMillis))
+}
+
+/** Número de día desde 1970 en la zona horaria guardada en el perfil. */
+fun dayNumber(timeZoneId: String = TimeZone.getDefault().id): Int =
+    dayNumberAt(System.currentTimeMillis(), timeZoneId)
+
+internal fun dayNumberAt(epochMillis: Long, timeZoneId: String): Int {
+    val localEpochMillis = epochMillis + TimeZone.getTimeZone(timeZoneId).getOffset(epochMillis)
+    return (localEpochMillis / 86_400_000L).toInt()
 }
 
 // Derivados (equivalentes a las propiedades computadas de ProgressStore)
@@ -57,18 +68,18 @@ fun UserProgress.level(): Int = minOf(points / LEVEL_STEP + 1, MAX_LEVEL)
 fun UserProgress.levelTitle(): String = LEVEL_TITLES[minOf(level() - 1, LEVEL_TITLES.lastIndex)]
 fun UserProgress.levelProgress(): Float = if (level() == MAX_LEVEL) 1f else (points % LEVEL_STEP).toFloat() / LEVEL_STEP
 fun UserProgress.pointsToNextLevel(): Int = if (level() == MAX_LEVEL) 0 else LEVEL_STEP - points % LEVEL_STEP
-fun UserProgress.dailyDone(): Boolean = dailyDay == dayString()
+fun UserProgress.dailyDone(): Boolean = dailyDay == dayString(timeZoneId = timeZoneId)
 
 /** Racha vigente: se pierde si pasó más de un día sin actividad. */
 fun UserProgress.currentStreak(): Int {
     val last = lastActiveDay ?: return 0
-    return if (last == dayString() || last == dayString(-1)) streak else 0
+    return if (last == dayString(timeZoneId = timeZoneId) || last == dayString(-1, timeZoneId)) streak else 0
 }
 
 private fun UserProgress.withActivity(): UserProgress {
-    val today = dayString()
+    val today = dayString(timeZoneId = timeZoneId)
     if (lastActiveDay == today) return this
-    val newStreak = if (lastActiveDay == dayString(-1)) streak + 1 else 1
+    val newStreak = if (lastActiveDay == dayString(-1, timeZoneId)) streak + 1 else 1
     return copy(streak = newStreak, bestStreak = maxOf(bestStreak, newStreak), lastActiveDay = today)
 }
 
@@ -131,13 +142,13 @@ fun UserProgress.afterLesson(lessonId: String, categoryId: String, wordIds: List
 fun UserProgress.afterDaily(points: Int): UserProgress {
     if (dailyDone()) return this
     val n = awarded(points + 50)
-    return n.copy(dailyDay = dayString(), dailyCount = n.dailyCount + 1)
+    return n.copy(dailyDay = dayString(timeZoneId = timeZoneId), dailyCount = n.dailyCount + 1)
 }
 
 fun UserProgress.afterDaily(result: mx.zentemi.yuhmu.model.ChallengeResult): UserProgress {
     if (dailyDone()) return this
     val n = awarded(result.earnedXP).copy(coins = coins + result.coinsAward)
-    return n.copy(dailyDay = dayString(), dailyCount = dailyCount + 1,
+    return n.copy(dailyDay = dayString(timeZoneId = timeZoneId), dailyCount = dailyCount + 1,
         perfectChallenges = perfectChallenges + if (result.total > 0 && result.correct == result.total && result.mistakes == 0) 1 else 0)
 }
 

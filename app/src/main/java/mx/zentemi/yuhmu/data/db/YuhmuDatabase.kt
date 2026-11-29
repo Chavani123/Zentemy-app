@@ -3,13 +3,14 @@ package mx.zentemi.yuhmu.data.db
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.util.TimeZone
 
 /**
  * Base de datos local (SQLite). Claves foráneas activas; todas las consultas de la app son
  * parametrizadas (nunca se concatena texto del usuario en el SQL).
  */
-class YuhmuDatabase private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "yuhmu.db", null, VERSION) {
+class YuhmuDatabase internal constructor(context: Context, databaseName: String = "yuhmu.db") :
+    SQLiteOpenHelper(context.applicationContext, databaseName, null, VERSION) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -56,10 +57,47 @@ class YuhmuDatabase private constructor(context: Context) :
                 section_id TEXT NOT NULL, completed_at INTEGER NOT NULL,
                 PRIMARY KEY (user_id, section_id))""")
         }
+        if (oldVersion < 5) {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS completed_stories (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                story_id TEXT NOT NULL, completed_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, story_id))""")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS account_links (
+                local_user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                firebase_uid TEXT NOT NULL UNIQUE,
+                link_state TEXT NOT NULL DEFAULT 'LINKED',
+                linked_at INTEGER NOT NULL,
+                verified_at INTEGER)""")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS pending_sync_events (
+                event_id TEXT PRIMARY KEY,
+                local_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                event_type TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT)""")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_pending_sync_user_time ON pending_sync_events(local_user_id, created_at)")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS sync_metadata (
+                local_user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                last_success_at INTEGER,
+                last_error TEXT)""")
+        }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE user_progress ADD COLUMN spoken_words INTEGER NOT NULL DEFAULT 0 CHECK (spoken_words >= 0)")
+            // La versión anterior no guardaba el contador; las insignias permiten recuperar un mínimo conocido.
+            db.execSQL("""UPDATE user_progress SET spoken_words = CASE
+                WHEN EXISTS (SELECT 1 FROM badges WHERE badges.user_id = user_progress.user_id AND badge_id = 'speak_50') THEN 50
+                WHEN EXISTS (SELECT 1 FROM badges WHERE badges.user_id = user_progress.user_id AND badge_id = 'speak_10') THEN 10
+                ELSE 0 END""")
+        }
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE user_progress ADD COLUMN time_zone_id TEXT NOT NULL DEFAULT 'UTC'")
+            db.execSQL("UPDATE user_progress SET time_zone_id = ?", arrayOf(TimeZone.getDefault().id))
+        }
     }
 
     companion object {
-        const val VERSION = 4
+        const val VERSION = 7
 
         @Volatile
         private var instance: YuhmuDatabase? = null
@@ -101,7 +139,9 @@ class YuhmuDatabase private constructor(context: Context) :
                 daily_count        INTEGER NOT NULL DEFAULT 0,
                 games_played       INTEGER NOT NULL DEFAULT 0,
                 memorama_wins      INTEGER NOT NULL DEFAULT 0,
-                perfect_challenges INTEGER NOT NULL DEFAULT 0
+                perfect_challenges INTEGER NOT NULL DEFAULT 0,
+                spoken_words       INTEGER NOT NULL DEFAULT 0 CHECK (spoken_words >= 0),
+                time_zone_id       TEXT NOT NULL DEFAULT 'UTC'
             )""",
             """CREATE TABLE lesson_progress (
                 user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -139,6 +179,34 @@ class YuhmuDatabase private constructor(context: Context) :
                 section_id TEXT NOT NULL,
                 completed_at INTEGER NOT NULL,
                 PRIMARY KEY (user_id, section_id)
+            )""",
+            """CREATE TABLE completed_stories (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                story_id TEXT NOT NULL,
+                completed_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, story_id)
+            )""",
+            """CREATE TABLE account_links (
+                local_user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                firebase_uid TEXT NOT NULL UNIQUE,
+                link_state TEXT NOT NULL DEFAULT 'LINKED',
+                linked_at INTEGER NOT NULL,
+                verified_at INTEGER
+            )""",
+            """CREATE TABLE pending_sync_events (
+                event_id TEXT PRIMARY KEY,
+                local_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                event_type TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT
+            )""",
+            "CREATE INDEX idx_pending_sync_user_time ON pending_sync_events(local_user_id, created_at)",
+            """CREATE TABLE sync_metadata (
+                local_user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                last_success_at INTEGER,
+                last_error TEXT
             )""",
             """CREATE TABLE learned_words (
                 user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

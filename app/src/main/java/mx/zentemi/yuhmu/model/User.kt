@@ -30,7 +30,8 @@ data class User(
     val username: String,
     val displayName: String,
     val avatar: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val usesCloudLogin: Boolean = false
 )
 
 data class SecurityEvent(val type: String, val createdAt: Long, val detail: String?)

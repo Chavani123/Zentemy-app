@@ -7,20 +7,26 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,6 +36,8 @@ import mx.zentemi.yuhmu.data.*
 import mx.zentemi.yuhmu.model.SecurityEvent
 import mx.zentemi.yuhmu.model.User
 import mx.zentemi.yuhmu.ui.auth.YuhmuTextField
+import mx.zentemi.yuhmu.ui.auth.isGoogleSignInConfigured
+import mx.zentemi.yuhmu.ui.auth.pickGoogleAccount
 import mx.zentemi.yuhmu.ui.components.*
 import mx.zentemi.yuhmu.ui.theme.Brand
 import mx.zentemi.yuhmu.util.AppLanguage
@@ -40,7 +48,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Dialog { NONE, NAME, PASSWORD, RESET, DELETE, LANGUAGE }
+private enum class Dialog { NONE, NAME, PASSWORD, RESET, DELETE, LANGUAGE, UNLINK }
 
 private val EVENT_NAMES = mapOf(
     "REGISTER" to "Cuenta creada",
@@ -52,13 +60,46 @@ private val EVENT_NAMES = mapOf(
     "PASSWORD_CHANGE_FAIL" to "Cambio de contraseña fallido",
     "PASSWORD_RESET" to "Contraseña restablecida con código",
     "PROGRESS_RESET" to "Progreso reiniciado",
-    "ACCOUNT_DELETE_FAIL" to "Intento de borrar la cuenta fallido"
+    "ACCOUNT_DELETE_FAIL" to "Intento de borrar la cuenta fallido",
+    "BACKUP_UNLINKED" to "Respaldo desvinculado"
 )
 
 @Composable
 fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar: @Composable () -> Unit) {
     val progress by vm.progress.collectAsState()
     val currentLang by vm.language.collectAsState()
+    val darkMode by vm.darkMode.collectAsState()
+    val syncStatus by vm.syncStatus.collectAsState()
+    val cloudScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val googleAvailable = isGoogleSignInConfigured(context)
+    var cloudEmail by remember { mutableStateOf("") }
+    var cloudPassword by remember { mutableStateOf("") }
+    var cloudMessage by remember { mutableStateOf<String?>(null) }
+    var cloudBusy by remember { mutableStateOf(false) }
+    var guardianConfirmed by remember { mutableStateOf(false) }
+    fun connectGoogle() {
+        cloudBusy = true
+        cloudMessage = null
+        cloudScope.launch {
+            try {
+                pickGoogleAccount(context) { cloudMessage = it }?.let {
+                    cloudMessage = vm.connectGuardianCloudAccount("", "", it)
+                }
+            } finally {
+                cloudBusy = false
+            }
+        }
+    }
+    LaunchedEffect(user.id, syncStatus.firebaseUid, syncStatus.pendingCount) {
+        if (syncStatus.firebaseUid != null && syncStatus.pendingCount > 0) {
+            while (true) {
+                delay(5_000)
+                vm.refreshSyncStatus()
+                if (vm.syncStatus.value.pendingCount == 0) return@LaunchedEffect
+            }
+        }
+    }
     var dialog by remember { mutableStateOf(Dialog.NONE) }
     var showEvents by remember { mutableStateOf(false) }
     var showAccountOptions by remember { mutableStateOf(false) }
@@ -69,6 +110,7 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
     val joined = remember(user.createdAt, currentLang) {
         SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag(currentLang.code)).format(Date(user.createdAt))
     }
+    LaunchedEffect(user.id) { vm.refreshSyncStatus() }
     val currentCharacter = remember(progress.selectedAvatar) { mx.zentemi.yuhmu.model.AppCharacter.fromId(progress.selectedAvatar) }
 
     YuhmuScaffold("nav_profile".tr(), bottomBar = bottomBar, progress = progress) { padding ->
@@ -79,12 +121,13 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
         ) {
             Mascot(size = 104.dp, mood = Mood.HAPPY, character = currentCharacter)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(user.displayName, Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple,
+                Text(user.displayName, Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                Icon(Icons.Filled.Edit, contentDescription = "change_name".tr(), tint = Brand.purpleMid,
+                Icon(Icons.Filled.Edit, contentDescription = "change_name".tr(), tint = Brand.accentText,
                     modifier = Modifier.size(22.dp).clickable { dialog = Dialog.NAME })
             }
-            Text("@${user.username} · $joined", fontSize = 13.sp, color = Brand.gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (user.usesCloudLogin) "Perfil recuperado" else "@${user.username} · $joined",
+                fontSize = 13.sp, color = Brand.gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 "Nivel ${progress.level()} · ${progress.levelTitle()}",
                 fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
@@ -119,7 +162,7 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (isSelected) Brand.lavender.copy(alpha = 0.6f) else Color.White)
+                            .background(if (isSelected) Brand.lavender.copy(alpha = 0.6f) else Brand.surface)
                             .border(
                                 width = if (isSelected) 2.dp else 1.dp,
                                 color = if (isSelected) Brand.purpleMid else Brand.grayLight,
@@ -197,7 +240,7 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                                 ) {
                                     Text(
                                         "Usar",
-                                        color = Brand.purple,
+                                        color = Brand.purpleText,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -248,7 +291,7 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                         it,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Brand.purpleMid,
+                        color = Brand.accentText,
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
@@ -259,7 +302,7 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Tu progreso", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${progress.points} XP", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple, maxLines = 1)
+                    Text("${progress.points} XP", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText, maxLines = 1)
                 }
                 ChunkyProgress(progress.levelProgress(), color = Brand.gold, height = 12.dp)
                 Text("${progress.pointsToNextLevel()} XP para el siguiente nivel", fontSize = 12.sp, color = Brand.gray)
@@ -279,15 +322,27 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
             Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("app_settings".tr(), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink)
                 Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .toggleable(value = darkMode, role = Role.Switch, onValueChange = vm::setDarkMode)
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Filled.DarkMode, contentDescription = null, tint = Brand.accentText)
+                    Text("dark_mode".tr(), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Brand.ink)
+                    Switch(checked = darkMode, onCheckedChange = null)
+                }
+                androidx.compose.material3.HorizontalDivider(color = Brand.lavender)
+                Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { dialog = Dialog.LANGUAGE }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Filled.Language, contentDescription = null, tint = Brand.purpleMid)
+                    Icon(Icons.Filled.Language, contentDescription = null, tint = Brand.accentText)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("app_language".tr(), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Brand.ink)
                         Text("${currentLang.flag} ${currentLang.displayName}", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            color = Brand.purple, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            color = Brand.purpleText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Brand.gray)
                 }
@@ -306,9 +361,132 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                 }
             }
 
+            Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Respaldo y recuperación", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink)
+                when {
+                    !vm.firebaseConfigured -> Text(
+                        "Tu cuenta y progreso siguen guardándose en este dispositivo. Configura Firebase para activar el respaldo entre dispositivos.",
+                        fontSize = 13.sp, color = Brand.gray
+                    )
+                    syncStatus.linkState == "DELETE_PENDING" -> {
+                        Text("El borrado de la cuenta vinculada está pendiente. Intenta completarlo desde Opciones de cuenta.", fontSize = 13.sp, color = Brand.orange)
+                    }
+                    syncStatus.linkState == "CLOUD_DATA_DELETED" -> {
+                        Text("El respaldo ya se eliminó. Firebase aún no confirmó la eliminación de la cuenta; vuelve a intentar desde Opciones de cuenta.", fontSize = 13.sp, color = Brand.orange)
+                    }
+                    syncStatus.linkState == "FIREBASE_DELETED" -> {
+                        Text("La cuenta en la nube ya se eliminó. Confirma tu contraseña local en Opciones de cuenta para terminar de borrar los datos de este dispositivo.", fontSize = 13.sp, color = Brand.orange)
+                    }
+                    syncStatus.firebaseUid != null -> {
+                        Text(if (syncStatus.pendingCount == 0) "Respaldo al día" else "${syncStatus.pendingCount} cambios pendientes de respaldo", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Brand.purpleText)
+                        syncStatus.lastError?.let { Text("Último error: $it", fontSize = 12.sp, color = Brand.dangerText) }
+                        androidx.compose.material3.OutlinedButton(
+                            enabled = !cloudBusy,
+                            onClick = {
+                                cloudBusy = true; cloudMessage = null
+                                cloudScope.launch {
+                                    cloudMessage = vm.retryProgressSync()
+                                    cloudBusy = false
+                                }
+                            }, modifier = Modifier.fillMaxWidth()
+                        ) { Text("Reintentar respaldo") }
+                        TextButton(enabled = !cloudBusy, onClick = { dialog = Dialog.UNLINK }) {
+                            Text("Desvincular respaldo de este dispositivo")
+                        }
+                        if (syncStatus.lastError != null) {
+                            Text("Si la sesión venció o cambió, vuelve a autenticar la cuenta adulta vinculada.", fontSize = 13.sp, color = Brand.gray)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.Checkbox(checked = guardianConfirmed, onCheckedChange = { guardianConfirmed = it })
+                                Text("Soy padre, madre, tutor o representante de la institución.", fontSize = 12.sp, color = Brand.gray)
+                            }
+                            YuhmuTextField(cloudEmail, { cloudEmail = it }, "Correo de la cuenta vinculada", leading = Icons.Filled.Email)
+                            YuhmuTextField(cloudPassword, { cloudPassword = it }, "Contraseña de respaldo", password = true, imeAction = androidx.compose.ui.text.input.ImeAction.Done)
+                            androidx.compose.material3.Button(
+                                enabled = guardianConfirmed && !cloudBusy && cloudEmail.isNotBlank() && cloudPassword.isNotBlank(),
+                                onClick = {
+                                    cloudBusy = true; cloudMessage = null
+                                    cloudScope.launch {
+                                        cloudMessage = vm.connectGuardianCloudAccount(cloudEmail, cloudPassword)
+                                        cloudPassword = ""
+                                        cloudBusy = false
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()
+                            ) { Text("Volver a iniciar sesión y sincronizar") }
+                            if (googleAvailable) {
+                                androidx.compose.material3.OutlinedButton(
+                                    enabled = guardianConfirmed && !cloudBusy, onClick = ::connectGoogle,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Volver a iniciar sesión con Google") }
+                            }
+                        }
+                    }
+                    else -> {
+                        Text("Usa el correo de una persona adulta responsable. El acceso local y las actividades sin conexión seguirán disponibles.", fontSize = 13.sp, color = Brand.gray)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(checked = guardianConfirmed, onCheckedChange = { guardianConfirmed = it })
+                            Text("Soy padre, madre, tutor o representante de la institución.", fontSize = 12.sp, color = Brand.gray)
+                        }
+                        YuhmuTextField(cloudEmail, { cloudEmail = it }, "Correo de padre, tutor o institución", leading = Icons.Filled.Email)
+                        YuhmuTextField(cloudPassword, { cloudPassword = it }, "Contraseña de respaldo", password = true, imeAction = androidx.compose.ui.text.input.ImeAction.Done)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.Button(
+                                enabled = guardianConfirmed && !cloudBusy && cloudEmail.isNotBlank() && cloudPassword.length >= 6,
+                                onClick = {
+                                    cloudBusy = true; cloudMessage = null
+                                    cloudScope.launch {
+                                        cloudMessage = vm.createGuardianCloudAccount(cloudEmail, cloudPassword)
+                                        cloudBusy = false
+                                    }
+                                }, modifier = Modifier.weight(1f)
+                            ) { Text("Crear cuenta adulta") }
+                            androidx.compose.material3.Button(
+                                enabled = guardianConfirmed && !cloudBusy && cloudEmail.isNotBlank() && cloudPassword.isNotBlank(),
+                                onClick = {
+                                    cloudBusy = true; cloudMessage = null
+                                    cloudScope.launch {
+                                        cloudMessage = vm.connectGuardianCloudAccount(cloudEmail, cloudPassword)
+                                        cloudBusy = false
+                                    }
+                                }, modifier = Modifier.weight(1f)
+                            ) { Text("Vincular y recuperar") }
+                        }
+                        if (googleAvailable) {
+                            androidx.compose.material3.OutlinedButton(
+                                enabled = guardianConfirmed && !cloudBusy, onClick = ::connectGoogle,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Vincular respaldo con Google") }
+                        }
+                        TextButton(
+                            enabled = guardianConfirmed && !cloudBusy && cloudEmail.isNotBlank() && cloudPassword.isNotBlank(),
+                            onClick = {
+                                cloudBusy = true; cloudMessage = null
+                                cloudScope.launch {
+                                    cloudMessage = vm.resendGuardianVerification(cloudEmail, cloudPassword)
+                                    cloudPassword = ""
+                                    cloudBusy = false
+                                }
+                            }
+                        ) { Text("Reenviar correo de verificación") }
+                        TextButton(
+                            enabled = guardianConfirmed && !cloudBusy && cloudEmail.isNotBlank(),
+                            onClick = {
+                                cloudBusy = true; cloudMessage = null
+                                cloudScope.launch {
+                                    cloudMessage = vm.sendGuardianPasswordReset(cloudEmail)
+                                    cloudBusy = false
+                                }
+                            }
+                        ) { Text("¿Olvidaste la contraseña de respaldo?") }
+                    }
+                }
+                cloudMessage?.let { Text(it, fontSize = 12.sp, color = Brand.accentText) }
+            }
+
             Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("account_security".tr(), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink)
-                ActionRow(Icons.Filled.Key, "change_password".tr(), Brand.purpleMid) { dialog = Dialog.PASSWORD }
+                if (!user.usesCloudLogin) {
+                    ActionRow(Icons.Filled.Key, "change_password".tr(), Brand.purpleMid) { dialog = Dialog.PASSWORD }
+                }
                 ActionRow(Icons.Filled.History, if (showEvents) "hide_recent_activity".tr() else "view_recent_activity".tr(), Brand.purpleMid) { showEvents = !showEvents }
                 if (showEvents) {
                     if (events.isEmpty()) Text("Sin actividad registrada.", fontSize = 13.sp, color = Brand.gray, modifier = Modifier.padding(start = 40.dp))
@@ -331,13 +509,85 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
     }
 
     when (dialog) {
-        Dialog.NAME -> EditNameDialog(user.displayName, auth) { dialog = Dialog.NONE }
+        Dialog.NAME -> EditNameDialog(user.displayName, auth, vm) { dialog = Dialog.NONE }
         Dialog.PASSWORD -> ChangePasswordDialog(auth) { dialog = Dialog.NONE }
-        Dialog.DELETE -> DeleteAccountDialog(auth) { dialog = Dialog.NONE }
+        Dialog.DELETE -> DeleteAccountDialog(auth, vm, user.usesCloudLogin, syncStatus.firebaseUid != null && syncStatus.linkState != "FIREBASE_DELETED",
+            syncStatus.linkState == "FIREBASE_DELETED") { dialog = Dialog.NONE }
+        Dialog.UNLINK -> syncStatus.firebaseUid?.let { uid ->
+            UnlinkBackupDialog(
+                needsLocalLogin = user.usesCloudLogin,
+                hasPendingChanges = syncStatus.pendingCount > 0,
+                onDismiss = { dialog = Dialog.NONE },
+                onUnlink = { username, password, done ->
+                    auth.unlinkBackup(uid, username, password, vm::awaitProgressWrites) { error ->
+                        done(error)
+                        if (error == null) {
+                            cloudEmail = ""
+                            cloudPassword = ""
+                            guardianConfirmed = false
+                            cloudMessage = "Respaldo desvinculado. Tu progreso sigue en este dispositivo."
+                            cloudScope.launch { vm.refreshSyncStatus() }
+                        }
+                    }
+                },
+            )
+        }
         Dialog.LANGUAGE -> LanguageSelectionDialog(currentLang, onSelect = { vm.setLanguage(it) }) { dialog = Dialog.NONE }
         Dialog.RESET -> Unit
         Dialog.NONE -> Unit
     }
+}
+
+@Composable
+private fun UnlinkBackupDialog(
+    needsLocalLogin: Boolean,
+    hasPendingChanges: Boolean,
+    onDismiss: () -> Unit,
+    onUnlink: (String, String, (String?) -> Unit) -> Unit,
+) {
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val passwordsDiffer = confirmation.isNotEmpty() && confirmation != password
+    if (needsLocalLogin) SecureWindowEffect()
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Desvincular respaldo", fontWeight = FontWeight.ExtraBold, color = Brand.purpleText) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Se detendrá la sincronización en este dispositivo. Tu progreso local y el respaldo que ya subiste se conservan.")
+                if (hasPendingChanges) Text(
+                    "Hay cambios sin respaldar. Si continúas, esos avances quedarán solo en este dispositivo.",
+                    color = Brand.orange
+                )
+                if (needsLocalLogin) {
+                    Text("Elige un usuario y una contraseña local para poder volver a entrar a este perfil.")
+                    YuhmuTextField(username, { value -> username = value.filter { it.isLetterOrDigit() || it == '_' } }, "Usuario local", maxLength = 20)
+                    YuhmuTextField(password, { password = it }, "Contraseña local", password = true)
+                    YuhmuTextField(confirmation, { confirmation = it }, "Repite la contraseña", password = true)
+                }
+                if (passwordsDiffer) Text("Las contraseñas no coinciden.", color = Brand.dangerText)
+                error?.let { Text(it, color = Brand.dangerText) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && (!needsLocalLogin || (username.isNotBlank() && password.isNotEmpty() && password == confirmation)),
+                onClick = {
+                    busy = true
+                    error = null
+                    onUnlink(username, password) {
+                        busy = false
+                        if (it == null) onDismiss() else error = it
+                    }
+                }
+            ) { Text("Desvincular") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancelar") } },
+    )
 }
 
 @Composable
@@ -378,7 +628,7 @@ private fun LanguageSelectionDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("cancel".tr(), color = Brand.purple) }
+            TextButton(onClick = onDismiss) { Text("cancel".tr(), color = Brand.purpleText) }
         }
     )
 }
@@ -399,7 +649,7 @@ private fun ProfileProgressRow(label: String, current: Int, total: Int, color: C
 private fun InfoRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 14.sp, color = Brand.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(value, fontWeight = FontWeight.ExtraBold, color = Brand.purpleMid, fontSize = 14.sp, maxLines = 1)
+        Text(value, fontWeight = FontWeight.ExtraBold, color = Brand.accentText, fontSize = 14.sp, maxLines = 1)
     }
 }
 
@@ -417,7 +667,7 @@ private fun ActionRow(icon: ImageVector, text: String, tint: Color, onClick: () 
 }
 
 @Composable
-private fun EditNameDialog(current: String, auth: AuthViewModel, onDismiss: () -> Unit) {
+private fun EditNameDialog(current: String, auth: AuthViewModel, vm: YuhmuViewModel, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(current) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
@@ -426,12 +676,15 @@ private fun EditNameDialog(current: String, auth: AuthViewModel, onDismiss: () -
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 YuhmuTextField(name, { name = it }, "Nombre", maxLength = 20, imeAction = androidx.compose.ui.text.input.ImeAction.Done)
-                error?.let { Text(it, color = Brand.redDark, fontSize = 13.sp) }
+                error?.let { Text(it, color = Brand.dangerText, fontSize = 13.sp) }
             }
         },
         confirmButton = {
-            TextButton(onClick = { auth.updateDisplayName(name) { err -> if (err == null) onDismiss() else error = err } }) {
-                Text("save".tr(), color = Brand.purple, fontWeight = FontWeight.Bold)
+            TextButton(onClick = { auth.updateDisplayName(name) { err ->
+                if (err == null) { vm.setDisplayName(name.trim().replace(Regex("\\s+"), " ")); onDismiss() }
+                else error = err
+            } }) {
+                Text("save".tr(), color = Brand.purpleText, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("cancel".tr()) } }
@@ -451,12 +704,12 @@ private fun ChangePasswordDialog(auth: AuthViewModel, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 YuhmuTextField(old, { old = it }, "Contraseña actual", password = true)
                 YuhmuTextField(new, { new = it }, "Nueva contraseña", password = true, imeAction = androidx.compose.ui.text.input.ImeAction.Done)
-                error?.let { Text(it, color = Brand.redDark, fontSize = 13.sp) }
+                error?.let { Text(it, color = Brand.dangerText, fontSize = 13.sp) }
             }
         },
         confirmButton = {
             TextButton(onClick = { auth.changePassword(old, new) { err -> if (err == null) onDismiss() else error = err } }) {
-                Text("save".tr(), color = Brand.purple, fontWeight = FontWeight.Bold)
+                Text("save".tr(), color = Brand.purpleText, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("cancel".tr()) } }
@@ -464,25 +717,60 @@ private fun ChangePasswordDialog(auth: AuthViewModel, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun DeleteAccountDialog(auth: AuthViewModel, onDismiss: () -> Unit) {
+private fun DeleteAccountDialog(auth: AuthViewModel, vm: YuhmuViewModel, usesCloudLogin: Boolean, cloudLinked: Boolean, cloudAlreadyDeleted: Boolean, onDismiss: () -> Unit) {
     var password by remember { mutableStateOf("") }
+    var cloudEmail by remember { mutableStateOf("") }
+    var cloudPassword by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    fun delete(google: com.google.firebase.auth.AuthCredential? = null) {
+        auth.deleteAccount(password, cloudEmail, cloudPassword, google) { err ->
+            busy = false
+            if (err != null) { error = err; scope.launch { vm.refreshSyncStatus() } } else onDismiss()
+        }
+    }
     SecureWindowEffect()
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("delete_account".tr(), fontWeight = FontWeight.ExtraBold, color = Brand.redDark) },
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("delete_account".tr(), fontWeight = FontWeight.ExtraBold, color = Brand.dangerText) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Se borrarán tu cuenta y todo tu progreso de este dispositivo. No se puede deshacer. Escribe tu contraseña para confirmar.", fontSize = 14.sp)
-                YuhmuTextField(password, { password = it }, "Contraseña", password = true, imeAction = androidx.compose.ui.text.input.ImeAction.Done)
-                error?.let { Text(it, color = Brand.redDark, fontSize = 13.sp) }
+                Text(
+                    if (cloudLinked) "Se borrarán el perfil, el respaldo y la cuenta vinculada. Confirma el acceso para continuar. La eliminación es definitiva."
+                    else if (cloudAlreadyDeleted) "Ya se eliminó el respaldo. Confirma para borrar el perfil de este dispositivo."
+                    else "Se borrarán tu cuenta local y todo tu progreso de este dispositivo. No se puede deshacer. Escribe tu contraseña para confirmar.",
+                    fontSize = 14.sp
+                )
+                if (!usesCloudLogin) {
+                    YuhmuTextField(password, { password = it }, "Contraseña local", password = true)
+                }
+                if (cloudLinked) {
+                    YuhmuTextField(cloudEmail, { cloudEmail = it }, "Correo de la cuenta adulta vinculada", leading = Icons.Filled.Email)
+                    YuhmuTextField(cloudPassword, { cloudPassword = it }, "Contraseña de Firebase", password = true)
+                    if (isGoogleSignInConfigured(context)) {
+                        TextButton(enabled = !busy && (usesCloudLogin || password.isNotBlank()), onClick = {
+                            busy = true
+                            scope.launch {
+                                val credential = pickGoogleAccount(context) { error = it }
+                                if (credential != null) delete(credential) else busy = false
+                            }
+                        }) { Text("Confirmar eliminación con Google") }
+                    }
+                }
+                error?.let { Text(it, color = Brand.dangerText, fontSize = 13.sp) }
             }
         },
         confirmButton = {
-            TextButton(onClick = { auth.deleteAccount(password) { err -> if (err != null) error = err } }) {
+            TextButton(
+                enabled = !busy && (usesCloudLogin || password.isNotBlank()) &&
+                    (!cloudLinked || (cloudEmail.isNotBlank() && cloudPassword.isNotBlank())),
+                onClick = { busy = true; delete() }
+            ) {
                 Text("Eliminar", color = Brand.red, fontWeight = FontWeight.Bold)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("cancel".tr()) } }
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("cancel".tr()) } }
     )
 }

@@ -106,7 +106,7 @@ fun PronunciationPractice(
     }
 
     Column(
-        modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(24.dp)).padding(16.dp),
+        modifier.fillMaxWidth().background(Brand.surface, RoundedCornerShape(24.dp)).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -127,7 +127,7 @@ fun PronunciationPractice(
         }
         Text(msg, color = msgColor, fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center)
         if (status == Status.DENIED) {
-            TextButton(onClick = onPassed) { Text("Continuar sin micrófono", color = Brand.purple, fontWeight = FontWeight.Bold) }
+            TextButton(onClick = onPassed) { Text("Continuar sin micrófono", color = Brand.purpleText, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -180,7 +180,7 @@ fun SpeakGame(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(word.yuhmu, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple, textAlign = TextAlign.Center)
+                            Text(word.yuhmu, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText, textAlign = TextAlign.Center)
                             Text(word.spanish, fontSize = 20.sp, color = Brand.ink, fontWeight = FontWeight.SemiBold)
                             ChunkyCircle(size = 60.dp, face = Brand.gold, rim = Brand.goldDark, onClick = { vm.audio.play(word.id) }) {
                                 Icon(Icons.Filled.VolumeUp, contentDescription = "Escuchar", tint = Color.White, modifier = Modifier.size(30.dp))

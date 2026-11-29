@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import mx.zentemi.yuhmu.data.avatarCharacter
+import mx.zentemi.yuhmu.model.AppCharacter
 import mx.zentemi.yuhmu.model.ChallengeResult
 import mx.zentemi.yuhmu.model.Word
 import mx.zentemi.yuhmu.ui.components.*
@@ -73,6 +75,7 @@ fun MemoramaScreen(
     completionPrefix: String? = null
 ) {
     val progress by vm.progress.collectAsState()
+    LaunchedEffect(vm) { vm.audio.release() }
     var pairs by remember(words, practiceOnly) { mutableStateOf(if (practiceOnly) words.size else null) }
     val availablePairs = words.size
     val predefinedLevels = listOf(
@@ -125,7 +128,7 @@ private fun DifficultyPicker(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Mascot(size = 82.dp, mood = Mood.CHEER)
-        Text("¡Elige tu nivel!", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purple)
+        Text("¡Elige tu nivel!", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
         Text(
             "Encuentra las parejas Yuhmu–Español. Las palabras cambian en cada partida.",
             fontSize = 14.sp, color = Brand.gray, textAlign = TextAlign.Center
@@ -139,14 +142,14 @@ private fun DifficultyPicker(
                 "$completedCount de ${levels.size} dificultades superadas",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                color = Brand.purpleMid
+                color = Brand.accentText
             )
         }
         if (allDifficultiesCompleted) {
             Text(
                 "¡Completaste todas las dificultades de este tema!",
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Brand.greenLight).padding(12.dp),
-                fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Brand.greenDark, textAlign = TextAlign.Center
+                fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Brand.successText, textAlign = TextAlign.Center
             )
         }
         levels.forEachIndexed { index, level ->
@@ -191,9 +194,7 @@ private fun Board(
 ) {
     val initial = remember(words, pairCount) {
         val fitting = words.filter { it.yuhmu.length <= 12 && it.spanish.length <= 14 }
-        val base = (if (fitting.size >= pairCount) fitting else words)
-        val withAudio = base.filter { vm.audio.hasAudio(it.id) }
-        val pool = if (withAudio.size >= pairCount) withAudio else base
+        val pool = if (fitting.size >= pairCount) fitting else words
         pool.shuffled().take(pairCount).flatMapIndexed { i, w ->
             val c = PAIR_COLORS[i % PAIR_COLORS.size]
             listOf(
@@ -212,7 +213,9 @@ private fun Board(
     var seconds by remember(initial) { mutableIntStateOf(0) }
     var finished by remember(initial) { mutableStateOf<ChallengeResult?>(null) }
     var mood by remember(initial) { mutableStateOf(Mood.HAPPY) }
-    var message by remember(initial) { mutableStateOf("¡Encuentra las parejas!") }
+    var message by remember(initial, practiceOnly) {
+        mutableStateOf(if (practiceOnly) "Voltea dos tarjetas y une cada palabra en Yhụmụ con su significado." else "¡Encuentra las parejas!")
+    }
     val scope = rememberCoroutineScope()
 
     val total = cards.size / 2
@@ -232,7 +235,6 @@ private fun Board(
         val c = cards[i]
         if (busy || c.faceUp || c.matched) return
         cards = cards.mapIndexed { idx, card -> if (idx == i) card.copy(faceUp = true) else card }
-        if (c.isYuhmu) vm.audio.play(c.pairId)
         val f = first
         if (f == null) { first = i; return }
         moves++
@@ -245,7 +247,6 @@ private fun Board(
                 bestCombo = max(bestCombo, combo)
                 mood = Mood.CHEER
                 message = if (combo >= 2) "¡Combo x$combo! 🔥" else listOf("¡Muy bien!", "¡Pareja!", "¡Así se hace!").random()
-                vm.audio.play(cards[i].pairId)
                 cards = cards.mapIndexed { idx, card -> if (idx == f || idx == i) card.copy(matched = true, bounce = true) else card }
                 delay(450)
                 cards = cards.map { it.copy(bounce = false) }
@@ -291,12 +292,13 @@ private fun Board(
     }
 
     Column(modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val character = if (practiceOnly) vm.progress.collectAsState().value.avatarCharacter() else AppCharacter.RABBIT
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Mascot(size = 62.dp, mood = mood)
+            Mascot(size = 62.dp, mood = mood, character = character)
             Text(
-                message, Modifier.weight(1f).background(Color.White, RoundedCornerShape(16.dp))
+                message, Modifier.weight(1f).background(Brand.surface, RoundedCornerShape(16.dp))
                     .border(2.dp, Brand.lavender, RoundedCornerShape(16.dp)).padding(12.dp),
-                fontWeight = FontWeight.ExtraBold, color = Brand.purple, fontSize = 16.sp
+                fontWeight = FontWeight.ExtraBold, color = Brand.purpleText, fontSize = 16.sp
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -355,7 +357,7 @@ private fun MemoCell(card: MemoCard, height: Dp, fontSize: Int, onClick: () -> U
                 }
             }
         } else {
-            val bg = if (card.matched) card.color else Color.White
+            val bg = if (card.matched) card.color else Brand.surface
             Box(
                 Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }
                     .background(bg).border(3.dp, card.color, shape),
