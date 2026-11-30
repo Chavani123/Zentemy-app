@@ -28,4 +28,3 @@ La app conserva el acceso local y el contenido educativo sin conexión. Para res
 - [Sincronización](docs/SINCRONIZACION.md)
 - [Seguridad y privacidad](docs/SEGURIDAD.md)
 - [Pruebas y evidencia](docs/PRUEBAS.md)
-- [Actividad académica Etapa 3](docs/ETAPA_3_DESARROLLO.md)
