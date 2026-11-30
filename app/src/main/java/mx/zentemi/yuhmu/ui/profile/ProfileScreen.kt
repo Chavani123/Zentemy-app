@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -35,6 +36,9 @@ import androidx.compose.ui.unit.sp
 import mx.zentemi.yuhmu.data.*
 import mx.zentemi.yuhmu.model.SecurityEvent
 import mx.zentemi.yuhmu.model.User
+import mx.zentemi.yuhmu.ui.auth.LegalConsent
+import mx.zentemi.yuhmu.ui.auth.LegalDocument
+import mx.zentemi.yuhmu.ui.auth.LegalDocumentDialog
 import mx.zentemi.yuhmu.ui.auth.YuhmuTextField
 import mx.zentemi.yuhmu.ui.auth.isGoogleSignInConfigured
 import mx.zentemi.yuhmu.ui.auth.pickGoogleAccount
@@ -48,7 +52,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Dialog { NONE, NAME, PASSWORD, RESET, DELETE, LANGUAGE, UNLINK }
+private enum class Dialog { NONE, NAME, PASSWORD, RESET, DELETE, LANGUAGE, UNLINK, CREATE_BACKUP, LINK_GOOGLE, LOGOUT }
 
 private val EVENT_NAMES = mapOf(
     "REGISTER" to "Cuenta creada",
@@ -70,6 +74,7 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
     val currentLang by vm.language.collectAsState()
     val darkMode by vm.darkMode.collectAsState()
     val syncStatus by vm.syncStatus.collectAsState()
+    val authBusy by auth.busy.collectAsState()
     val cloudScope = rememberCoroutineScope()
     val context = LocalContext.current
     val googleAvailable = isGoogleSignInConfigured(context)
@@ -101,6 +106,8 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
         }
     }
     var dialog by remember { mutableStateOf(Dialog.NONE) }
+    var logoutSaveFailed by remember { mutableStateOf(false) }
+    var legalDocument by remember { mutableStateOf<LegalDocument?>(null) }
     var showEvents by remember { mutableStateOf(false) }
     var showAccountOptions by remember { mutableStateOf(false) }
     var skinMessage by remember { mutableStateOf<String?>(null) }
@@ -347,6 +354,13 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                     Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Brand.gray)
                 }
                 androidx.compose.material3.HorizontalDivider(color = Brand.lavender.copy(alpha = 0.8f))
+                ActionRow(Icons.Filled.Description, LegalDocument.TERMS.title, Brand.accentText) {
+                    legalDocument = LegalDocument.TERMS
+                }
+                ActionRow(Icons.Filled.Shield, LegalDocument.PRIVACY.title, Brand.accentText) {
+                    legalDocument = LegalDocument.PRIVACY
+                }
+                androidx.compose.material3.HorizontalDivider(color = Brand.lavender.copy(alpha = 0.8f))
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { showAccountOptions = !showAccountOptions }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -431,14 +445,8 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             androidx.compose.material3.Button(
                                 enabled = guardianConfirmed && !cloudBusy && cloudEmail.isNotBlank() && cloudPassword.length >= 6,
-                                onClick = {
-                                    cloudBusy = true; cloudMessage = null
-                                    cloudScope.launch {
-                                        cloudMessage = vm.createGuardianCloudAccount(cloudEmail, cloudPassword)
-                                        cloudBusy = false
-                                    }
-                                }, modifier = Modifier.weight(1f)
-                            ) { Text("Crear cuenta adulta") }
+                                onClick = { dialog = Dialog.CREATE_BACKUP }, modifier = Modifier.weight(1f)
+                            ) { Text("Revisar y crear cuenta") }
                             androidx.compose.material3.Button(
                                 enabled = guardianConfirmed && !cloudBusy && cloudEmail.isNotBlank() && cloudPassword.isNotBlank(),
                                 onClick = {
@@ -452,7 +460,7 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                         }
                         if (googleAvailable) {
                             androidx.compose.material3.OutlinedButton(
-                                enabled = guardianConfirmed && !cloudBusy, onClick = ::connectGoogle,
+                                enabled = guardianConfirmed && !cloudBusy, onClick = { dialog = Dialog.LINK_GOOGLE },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Vincular respaldo con Google") }
                         }
@@ -501,16 +509,30 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                         }
                     }
                 }
-                ActionRow(Icons.AutoMirrored.Filled.Logout, "log_out".tr(), Brand.purple) { auth.logout() }
+                ActionRow(Icons.AutoMirrored.Filled.Logout, "log_out".tr(), Brand.purple, enabled = !cloudBusy && !authBusy) {
+                    logoutSaveFailed = false
+                    dialog = Dialog.LOGOUT
+                }
             }
 
             Spacer(Modifier.height(8.dp))
         }
     }
 
+    legalDocument?.let { LegalDocumentDialog(it) { legalDocument = null } }
     when (dialog) {
         Dialog.NAME -> EditNameDialog(user.displayName, auth, vm) { dialog = Dialog.NONE }
         Dialog.PASSWORD -> ChangePasswordDialog(auth) { dialog = Dialog.NONE }
+        Dialog.LOGOUT -> LogoutConfirmationDialog(
+            saving = authBusy,
+            saveFailed = logoutSaveFailed,
+            hasBackup = syncStatus.firebaseUid != null,
+            onDismiss = { dialog = Dialog.NONE },
+            onConfirm = {
+                logoutSaveFailed = false
+                auth.logout(vm::awaitProgressWrites) { logoutSaveFailed = true }
+            },
+        )
         Dialog.DELETE -> DeleteAccountDialog(auth, vm, user.usesCloudLogin, syncStatus.firebaseUid != null && syncStatus.linkState != "FIREBASE_DELETED",
             syncStatus.linkState == "FIREBASE_DELETED") { dialog = Dialog.NONE }
         Dialog.UNLINK -> syncStatus.firebaseUid?.let { uid ->
@@ -533,9 +555,66 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
             )
         }
         Dialog.LANGUAGE -> LanguageSelectionDialog(currentLang, onSelect = { vm.setLanguage(it) }) { dialog = Dialog.NONE }
+        Dialog.CREATE_BACKUP, Dialog.LINK_GOOGLE -> {
+            val useGoogle = dialog == Dialog.LINK_GOOGLE
+            var accepted by remember(dialog) { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = { dialog = Dialog.NONE },
+                title = { Text(if (useGoogle) "Antes de vincular el respaldo" else "Antes de crear la cuenta adulta") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        LegalConsent(accepted, enabled = true, onAcceptanceChanged = { accepted = it })
+                    }
+                },
+                confirmButton = {
+                    Button(enabled = accepted && !cloudBusy, onClick = {
+                        dialog = Dialog.NONE
+                        if (useGoogle) {
+                            connectGoogle()
+                        } else {
+                            cloudBusy = true
+                            cloudMessage = null
+                            cloudScope.launch {
+                                try {
+                                    cloudMessage = vm.createGuardianCloudAccount(cloudEmail, cloudPassword)
+                                } finally {
+                                    cloudBusy = false
+                                }
+                            }
+                        }
+                    }) { Text(if (useGoogle) "Continuar con Google" else "Crear cuenta") }
+                },
+                dismissButton = { TextButton(onClick = { dialog = Dialog.NONE }) { Text("Cancelar") } }
+            )
+        }
         Dialog.RESET -> Unit
         Dialog.NONE -> Unit
     }
+}
+
+@Composable
+internal fun LogoutConfirmationDialog(
+    saving: Boolean,
+    saveFailed: Boolean,
+    hasBackup: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        containerColor = Brand.surface,
+        title = { Text("logout_title".tr(), fontWeight = FontWeight.ExtraBold, color = Brand.purpleText) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("logout_keep_progress".tr(), color = Brand.ink)
+                if (hasBackup) Text("logout_pending_backup".tr(), color = Brand.gray)
+                if (saving) Text("logout_saving".tr(), color = Brand.purpleText)
+                if (saveFailed) Text("logout_save_failed".tr(), color = Brand.dangerText)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("cancel".tr()) } },
+        confirmButton = { Button(onClick = onConfirm, enabled = !saving) { Text("log_out".tr()) } },
+    )
 }
 
 @Composable
@@ -654,9 +733,9 @@ private fun InfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun ActionRow(icon: ImageVector, text: String, tint: Color, onClick: () -> Unit) {
+private fun ActionRow(icon: ImageVector, text: String, tint: Color, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {

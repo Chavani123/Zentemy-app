@@ -148,7 +148,11 @@ private fun AuthFlow(auth: AuthViewModel) {
         composable(Routes.CLOUD_RECOVERY) {
             CloudRecoveryScreen(auth) { nav.popBackStack() }
         }
-        composable(Routes.REGISTER) { RegisterScreen(auth) { nav.popBackStack() } }
+        composable(Routes.REGISTER) {
+            val busy by auth.busy.collectAsStateWithLifecycle()
+            val error by auth.error.collectAsStateWithLifecycle()
+            RegisterScreen(busy, error, { nav.popBackStack() }, auth::clearError, auth::register)
+        }
         composable(Routes.LOGIN) {
             LoginScreen(
                 auth,

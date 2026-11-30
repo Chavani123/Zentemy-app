@@ -260,21 +260,52 @@ fun CloudRecoveryScreen(auth: AuthViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-fun RegisterScreen(auth: AuthViewModel, onBack: () -> Unit) {
-    val busy by auth.busy.collectAsState()
-    val error by auth.error.collectAsState()
+internal fun RegisterScreen(
+    busy: Boolean,
+    error: String?,
+    onBack: () -> Unit,
+    onClearError: () -> Unit,
+    onRegister: (username: String, displayName: String, avatar: String, password: String) -> Unit
+) {
     var username by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
     var avatar by remember { mutableStateOf(AVATARS.first()) }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { auth.clearError() }
+    var reviewing by remember { mutableStateOf(false) }
+    var accepted by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
+    var formError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { onClearError() }
 
     val mismatch = confirm.isNotEmpty() && confirm != password
-    val canSubmit = !busy && username.isNotBlank() && displayName.isNotBlank() &&
+    val canContinue = !busy && username.isNotBlank() && displayName.isNotBlank() &&
         password.isNotEmpty() && password == confirm
 
+    if (reviewing) {
+        val backToForm = {
+            if (!busy) {
+                reviewing = false
+                accepted = false
+                onClearError()
+            }
+        }
+        BackHandler(onBack = backToForm)
+        AuthScaffold("Antes de crear tu cuenta", backToForm) {
+            LegalConsent(accepted, enabled = !busy, onAcceptanceChanged = { accepted = it })
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            error?.let { ErrorBanner(it) }
+            ChunkyButton("Crear cuenta", enabled = accepted && !busy) {
+                onRegister(username, displayName, avatar, password)
+            }
+        }
+        return
+    }
+
     AuthScaffold("Crea tu perfil", onBack) {
+        TextButton(onClick = { showPrivacy = true }) {
+            Text(LegalDocument.PRIVACY.title, color = Brand.purpleText)
+        }
         Text("Elige tu personaje", fontWeight = FontWeight.Bold, color = Brand.ink)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             mx.zentemi.yuhmu.model.AppCharacter.entries.forEach { ch ->
@@ -321,17 +352,23 @@ fun RegisterScreen(auth: AuthViewModel, onBack: () -> Unit) {
         }
         YuhmuTextField(confirm, { confirm = it }, "Repite la contraseña", password = true, leading = Icons.Filled.Lock, imeAction = ImeAction.Done)
         if (mismatch) ErrorBanner("Las contraseñas no coinciden.")
-        error?.let { ErrorBanner(it) }
+        formError?.let { ErrorBanner(it) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
             Icon(Icons.Filled.Shield, contentDescription = null, tint = Brand.accentText, modifier = Modifier.size(18.dp))
             Text(
-                "No pedimos correo ni datos personales. Tu cuenta y tu progreso se guardan sólo en este dispositivo.",
+                "Puedes usar un apodo. El registro local no pide correo y guarda tu progreso en este dispositivo.",
                 fontSize = 12.sp, color = Brand.gray
             )
         }
-        ChunkyButton("Crear cuenta", enabled = canSubmit) { auth.register(username, displayName, avatar, password) }
+        ChunkyButton("Continuar", enabled = canContinue) {
+            formError = Validators.username(username.trim())
+                ?: Validators.displayName(displayName.trim().replace(Regex("\\s+"), " "))
+                ?: Validators.password(password, username.trim())
+            reviewing = formError == null
+        }
         Spacer(Modifier.height(16.dp))
     }
+    if (showPrivacy) LegalDocumentDialog(LegalDocument.PRIVACY) { showPrivacy = false }
 }
 
 @Composable

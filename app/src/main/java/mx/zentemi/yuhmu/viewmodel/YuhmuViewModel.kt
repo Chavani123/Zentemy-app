@@ -26,6 +26,7 @@ import mx.zentemi.yuhmu.model.User
 
 import mx.zentemi.yuhmu.util.AppLanguage
 import mx.zentemi.yuhmu.util.LanguageManager
+import java.util.UUID
 
 /** Contenido + progreso del usuario con sesión activa (se enlaza con bindUser al iniciar sesión). */
 class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
@@ -36,8 +37,16 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = ProgressRepository(app)
     val firebaseConfigured: Boolean get() = FirebaseApp.getApps(getApplication()).isNotEmpty()
     private sealed interface ProgressWriteCommand {
-        data class Save(val userId: Long, val progress: UserProgress, val previous: UserProgress) : ProgressWriteCommand
-        data class Barrier(val completion: CompletableDeferred<Unit>) : ProgressWriteCommand
+        val userId: Long
+
+        data class Save(
+            override val userId: Long,
+            val progress: UserProgress,
+            val previous: UserProgress,
+            val eventId: String = UUID.randomUUID().toString(),
+        ) : ProgressWriteCommand
+
+        data class Barrier(override val userId: Long, val completion: CompletableDeferred<Boolean>) : ProgressWriteCommand
     }
     private val progressWrites = Channel<ProgressWriteCommand>(Channel.UNLIMITED)
 
@@ -56,20 +65,39 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
     init {
         LanguageManager.applyLocale(app, _language.value)
         viewModelScope.launch(Dispatchers.IO) {
-            for (write in progressWrites) {
-                if (write is ProgressWriteCommand.Barrier) {
-                    write.completion.complete(Unit)
-                    continue
-                }
-                write as ProgressWriteCommand.Save
-                try {
-                    repo.save(write.userId, write.progress, write.previous)
-                    val status = repo.syncStatus(write.userId)
-                    if (userId == write.userId) _syncStatus.value = status
-                    if (status.firebaseUid != null && status.pendingCount > 0) ProgressSyncWorker.enqueue(getApplication(), write.userId)
+            val pendingByUser = mutableMapOf<Long, ArrayDeque<ProgressWriteCommand.Save>>()
+            for (command in progressWrites) {
+                val id = command.userId
+                val pending = pendingByUser.getOrPut(id) { ArrayDeque() }
+                if (command is ProgressWriteCommand.Save) pending.addLast(command)
+                val hadWrites = pending.isNotEmpty()
+                val savedLocally = try {
+                    // Conserva el orden de los cambios para que un reintento no pierda avances del respaldo.
+                    while (pending.isNotEmpty()) {
+                        val write = pending.first()
+                        repo.save(id, write.progress, write.previous, write.eventId)
+                        pending.removeFirst()
+                    }
+                    pendingByUser.remove(id)
+                    true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
-                    if (userId == write.userId) _syncStatus.value = _syncStatus.value.copy(lastError = "No se pudo guardar el progreso local. Intenta de nuevo.")
+                    if (userId == id) _syncStatus.value = _syncStatus.value.copy(lastError = "No se pudo guardar el progreso local. Intenta de nuevo.")
+                    false
                 }
+                if (hadWrites && savedLocally) {
+                    try {
+                        val status = repo.syncStatus(id)
+                        if (userId == id) _syncStatus.value = status
+                        if (status.firebaseUid != null && status.pendingCount > 0) ProgressSyncWorker.enqueue(getApplication(), id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        if (userId == id) _syncStatus.value = _syncStatus.value.copy(lastError = "El progreso se guardó. No se pudo iniciar el respaldo.")
+                    }
+                }
+                if (command is ProgressWriteCommand.Barrier) command.completion.complete(savedLocally)
             }
         }
     }
@@ -125,10 +153,11 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
         progressWrites.trySend(ProgressWriteCommand.Save(id, next, previous))
     }
 
-    internal suspend fun awaitProgressWrites() {
-        val barrier = CompletableDeferred<Unit>()
-        progressWrites.send(ProgressWriteCommand.Barrier(barrier))
-        barrier.await()
+    internal suspend fun awaitProgressWrites(): Boolean {
+        val id = userId ?: return false
+        val barrier = CompletableDeferred<Boolean>()
+        progressWrites.send(ProgressWriteCommand.Barrier(id, barrier))
+        return barrier.await()
     }
 
     suspend fun linkFirebaseAccount(firebaseUid: String): Boolean {
@@ -215,7 +244,7 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
                 return "Sesión restablecida. Zentemi reanudará el respaldo pendiente."
             }
             val remote = FirebaseSyncClient(app).downloadExisting(guardian.uid)
-            awaitProgressWrites()
+            if (!awaitProgressWrites()) return "No se pudo guardar el progreso local. Intenta vincular el respaldo de nuevo."
             if (userId != id) return "Vuelve a abrir tu perfil antes de vincular el respaldo."
             val previous = _progress.value
             val merged = if (remote == null) previous else mergeRestoredProgress(previous, remote)

@@ -142,13 +142,23 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     fun recover(username: String, code: String, newPassword: String) =
         submit { repo.recover(username, code, newPassword) }
 
-    fun logout() {
-        val current = (_state.value as? AuthState.LoggedIn)?.user
+    internal fun logout(awaitLocalWrites: suspend () -> Boolean, onSaveFailed: () -> Unit) {
+        val user = (_state.value as? AuthState.LoggedIn)?.user ?: return
+        if (_busy.value) return
+        _busy.value = true
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { repo.logout(current?.id) }
-            FirebaseApp.getApps(getApplication()).firstOrNull()?.let { FirebaseAuth.getInstance(it).signOut() }
-            _recoveryCode.value = null
-            _state.value = AuthState.LoggedOut
+            try {
+                if (!awaitLocalWrites()) {
+                    onSaveFailed()
+                    return@launch
+                }
+                withContext(Dispatchers.IO) { repo.logout(user.id) }
+                FirebaseApp.getApps(getApplication()).firstOrNull()?.let { FirebaseAuth.getInstance(it).signOut() }
+                _recoveryCode.value = null
+                _state.value = AuthState.LoggedOut
+            } finally {
+                _busy.value = false
+            }
         }
     }
 
@@ -156,7 +166,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         expectedUid: String,
         username: String,
         newPassword: String,
-        awaitLocalWrites: suspend () -> Unit,
+        awaitLocalWrites: suspend () -> Boolean,
         onDone: (String?) -> Unit,
     ) {
         val user = (_state.value as? AuthState.LoggedIn)?.user
@@ -167,7 +177,10 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         _busy.value = true
         viewModelScope.launch {
             try {
-                awaitLocalWrites()
+                if (!awaitLocalWrites()) {
+                    onDone("No se pudo guardar el progreso local. Intenta desvincular el respaldo de nuevo.")
+                    return@launch
+                }
                 val result = withContext(Dispatchers.IO) {
                     repo.unlinkFirebaseAccount(user.id, expectedUid, username, newPassword)
                 }
