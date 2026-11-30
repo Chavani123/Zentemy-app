@@ -1,0 +1,31 @@
+## Aplicación educativa Zentemi · Android
+
+### 1. Quién es responsable del tratamiento
+
+La administración de Zentemi corresponderá a la persona o institución que designen los Socios Formadores después de la entrega formal. Queda por confirmar el nombre y domicilio del responsable, así como su canal oficial para solicitudes de privacidad. Este aviso es provisional hasta que se publiquen esos datos.
+
+### 2. Qué datos usamos y para qué
+
+Al crear un perfil local, Zentemi guarda tu nombre de usuario, el nombre o apodo que elijas y tu personaje. La aplicación guarda versiones protegidas de la contraseña y del código de recuperación para permitirte iniciar sesión y recuperar el acceso. También guarda el progreso, como tus lecciones, palabras aprendidas, puntos, rachas e insignias. La cuenta local puede usarse sin correo electrónico y sin conexión a Internet.
+
+### 3. Respaldo opcional en la nube
+
+Una madre, padre, tutor o persona que represente a la institución puede activar el respaldo desde Perfil. Google Firebase Authentication procesa el correo y las credenciales de la cuenta adulta para verificarla, permitir el acceso y recuperar la contraseña. Si se usa Google para vincular el respaldo, Google también gestiona ese inicio de sesión.
+
+Después de la vinculación, Cloud Firestore guarda el respaldo asociado a un identificador de Firebase. El respaldo incluye el nombre o apodo, el personaje, el progreso y los registros necesarios para sincronizarlo. La contraseña local y el código de recuperación local permanecen en el dispositivo y sus versiones protegidas quedan fuera del respaldo.
+
+### 4. Micrófono y privacidad de menores
+
+Al practicar pronunciación, puedes dar permiso para usar el micrófono. La voz se analiza en el dispositivo durante el ejercicio y se descarta al terminar. El respaldo puede incluir el avance del ejercicio de pronunciación. Puedes retirar el permiso desde los ajustes de Android.
+
+Si eres menor de edad, revisa este aviso con tu madre, padre o tutor. Puedes usar un apodo y, si activas el respaldo, usa el correo de la persona adulta responsable. Zentemi permite realizar el registro local sin proporcionar fecha de nacimiento, ubicación precisa ni datos escolares.
+
+### 5. Cómo administrar tus datos
+
+En Perfil puedes cambiar tu nombre visible y, en Opciones de cuenta, solicitar el borrado de tu cuenta. Si eliges desvincular el respaldo, se detiene la sincronización en ese dispositivo. Para borrar también el respaldo y la cuenta vinculada, usa «Eliminar cuenta» mientras siga vinculada y confirma el acceso solicitado.
+
+Tú o tu representante legal pueden solicitar el acceso, la rectificación, la cancelación o la oposición al tratamiento de los datos personales (derechos ARCO), así como la revocación del consentimiento cuando corresponda. El responsable deberá publicar el procedimiento y su canal oficial de atención en este apartado.
+
+### 6. Cambios al aviso
+
+Podrás consultar la versión vigente del aviso en Perfil, en los ajustes de la aplicación.

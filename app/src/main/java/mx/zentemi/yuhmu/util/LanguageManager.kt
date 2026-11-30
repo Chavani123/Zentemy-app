@@ -84,6 +84,11 @@ private val STRINGS = mapOf(
     "view_recent_activity" to Pair("Ver actividad reciente", "View recent activity"),
     "hide_recent_activity" to Pair("Ocultar actividad reciente", "Hide recent activity"),
     "log_out" to Pair("Cerrar sesión", "Log out"),
+    "logout_title" to Pair("¿Quieres cerrar sesión?", "Do you want to log out?"),
+    "logout_keep_progress" to Pair("Tu progreso se guardará en este dispositivo antes de salir.", "Your progress will be saved on this device before you log out."),
+    "logout_pending_backup" to Pair("Si hay cambios pendientes de respaldo, podrás sincronizarlos al volver a iniciar sesión en tu cuenta de respaldo.", "Any changes pending backup can sync when you sign back in to your backup account."),
+    "logout_saving" to Pair("Guardando tu progreso…", "Saving your progress…"),
+    "logout_save_failed" to Pair("No se pudo guardar tu progreso. Tu sesión sigue abierta. Vuelve a intentarlo.", "Your progress couldn't be saved. You're still signed in. Please try again."),
     "danger_zone" to Pair("Zona de peligro", "Danger zone"),
     "delete_account" to Pair("Eliminar mi cuenta", "Delete my account"),
 

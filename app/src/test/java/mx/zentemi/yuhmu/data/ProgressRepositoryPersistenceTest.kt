@@ -1,13 +1,21 @@
 package mx.zentemi.yuhmu.data
 
 import android.database.sqlite.SQLiteDatabase
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.shadows.ShadowLooper
 import mx.zentemi.yuhmu.data.db.YuhmuDatabase
+import mx.zentemi.yuhmu.model.User
+import mx.zentemi.yuhmu.viewmodel.YuhmuViewModel
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -87,6 +95,43 @@ class ProgressRepositoryPersistenceTest {
         assertEquals(true, synced.lastSuccessAt != null)
 
         deleteFixture(context)
+    }
+
+    @Test fun logoutSaveCheckCanRetryAnUncommittedProgressUpdate() {
+        val context = cleanDatabase()
+        insertUser(context)
+        val repository = ProgressRepository(context)
+        val db = YuhmuDatabase.get(context).writableDatabase
+        repository.save(1, UserProgress(points = 10), UserProgress())
+        val store = ViewModelStore()
+        try {
+            val factory = ViewModelProvider.AndroidViewModelFactory.getInstance(RuntimeEnvironment.getApplication())
+            val vm = ViewModelProvider(store, factory)[YuhmuViewModel::class.java]
+            vm.bindUser(User(1, "tester", "Explorador", "jar", 1))
+            runBlocking {
+                withTimeout(5_000) {
+                    while (vm.progress.value.points != 10) {
+                        ShadowLooper.idleMainLooper()
+                        delay(10)
+                    }
+                }
+            }
+
+            db.execSQL("CREATE TRIGGER reject_save BEFORE UPDATE ON user_progress BEGIN SELECT RAISE(ABORT, 'Test save failure'); END")
+            vm.recordSpoken(5)
+            vm.recordSpoken(5)
+            assertEquals(false, runBlocking { withTimeout(5_000) { vm.awaitProgressWrites() } })
+            assertEquals(10, repository.load(1).points)
+
+            db.execSQL("DROP TRIGGER reject_save")
+            assertEquals(true, runBlocking { withTimeout(5_000) { vm.awaitProgressWrites() } })
+            val saved = repository.load(1)
+            assertEquals(20, saved.points)
+            assertEquals(2, saved.spokenWords)
+        } finally {
+            store.clear()
+            deleteFixture(context)
+        }
     }
 
     @Test fun cloudRecoveryReusesTheSameProfileAndDoesNotUploadTheDownloadedProgress() {
