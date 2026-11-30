@@ -1,6 +1,7 @@
 package mx.zentemi.yuhmu.data
 
 import kotlinx.serialization.Serializable
+import mx.zentemi.yuhmu.model.AppCharacter
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -35,8 +36,11 @@ data class UserProgress(
     val completedGameSections: Set<String> = emptySet()
 )
 
-fun UserProgress.avatarCharacter(): mx.zentemi.yuhmu.model.AppCharacter =
-    mx.zentemi.yuhmu.model.AppCharacter.fromId(selectedAvatar)
+fun UserProgress.canUseCharacter(character: AppCharacter): Boolean =
+    character == AppCharacter.JAR || character.id in ownedSkins
+
+fun UserProgress.avatarCharacter(): AppCharacter =
+    AppCharacter.fromId(selectedAvatar).takeIf { canUseCharacter(it) } ?: AppCharacter.JAR
 
 const val LEVEL_STEP = 150
 const val MAX_LEVEL = 11

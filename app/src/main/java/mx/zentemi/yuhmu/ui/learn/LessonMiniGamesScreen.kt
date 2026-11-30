@@ -205,32 +205,30 @@ fun LessonMiniGamesScreen(lesson: Lesson, vm: YuhmuViewModel, onClose: () -> Uni
     }
 
     val character = progress.avatarCharacter()
-    val mood = when {
-        !checked -> Mood.HAPPY
-        wasCorrect -> Mood.CHEER
-        else -> Mood.SAD
-    }
     val isChoice = game == LessonMiniGame.VOCABULARY || game == LessonMiniGame.LISTEN_SELECT
     val usesAudio = game == LessonMiniGame.LISTEN_SELECT || game == LessonMiniGame.PRONOUNCE
 
     Column(Modifier.fillMaxSize().background(Brand.bg).systemBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             IconButton(onClick = { showExitDialog = true }) {
                 Icon(Icons.Filled.Close, contentDescription = "Salir de la lección", tint = Brand.gray)
             }
             ChunkyProgress((gameIndex + if (checked && wasCorrect) 1f else 0f) / games.size.coerceAtLeast(1), Modifier.weight(1f))
-            Text("${gameIndex + 1}/${games.size}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Brand.gray)
+            Text("${gameIndex + 1}/${games.size}", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Brand.gray)
             IconButton(onClick = { showWordCards = true }) {
-                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "Ver tarjetas de vocabulario", tint = Brand.purpleText)
+                Box(Modifier.size(37.dp).background(Brand.lavender, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "Ver tarjetas de vocabulario",
+                        tint = Brand.purpleText, modifier = Modifier.size(17.dp))
+                }
             }
+            Mascot(size = 36.dp, mood = Mood.HAPPY, character = character, animate = false)
         }
         Text(
-            "${lesson.title} · ${game.title}",
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 10.dp)
-                .background(Brand.lavender.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-            fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Brand.purpleText
+            game.title,
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 14.dp),
+            fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
+            color = Brand.purpleText, textAlign = TextAlign.Center
         )
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -240,33 +238,46 @@ fun LessonMiniGamesScreen(lesson: Lesson, vm: YuhmuViewModel, onClose: () -> Uni
                     val currentQuestion = question
                     if (currentQuestion != null) {
                         Column(
-                            Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 18.dp)
+                                .padding(top = if (game == LessonMiniGame.VOCABULARY) 18.dp else 4.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            PracticeContext(
-                                currentQuestion.context?.takeIf { it.isNotBlank() }
-                                    ?: "Esta palabra es del tema «${lesson.categoryTitle}». Si necesitas una pista, abre las tarjetas del nivel.",
-                                word.note
-                            )
                             val listening = currentQuestion.kind == QuestionKind.LISTEN
                             Text(
                                 when (currentQuestion.kind) {
                                     QuestionKind.YUHMU_TO_SPANISH -> "¿Qué significa?"
                                     QuestionKind.SPANISH_TO_YUHMU -> "¿Cómo se dice en Yhụmụ?"
-                                    QuestionKind.LISTEN -> "Escucha y elige"
+                                    QuestionKind.LISTEN -> "Escucha la palabra"
                                 },
-                                fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink
+                                fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Brand.ink,
+                                textAlign = TextAlign.Center
                             )
-                            PracticePrompt(
-                                text = if (listening) "Toca el altavoz para escuchar" else currentQuestion.prompt,
-                                mood = mood, character = character, isInstruction = listening
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
                             ) {
+                                if (!listening) {
+                                    Text(currentQuestion.prompt, Modifier.weight(1f, fill = false),
+                                        fontSize = 32.sp, fontWeight = FontWeight.ExtraBold,
+                                        color = Brand.purpleText, textAlign = TextAlign.Center)
+                                }
                                 if (currentQuestion.kind != QuestionKind.SPANISH_TO_YUHMU && vm.audio.hasAudio(word.id)) {
-                                    ChunkyCircle(46.dp, Brand.purpleMid, Brand.purpleMidDark, onClick = { vm.audio.play(word.id) }) {
-                                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Escuchar la palabra", tint = Color.White)
+                                    ChunkyCircle(if (listening) 66.dp else 42.dp, Brand.purpleMid, Brand.purpleMidDark, onClick = { vm.audio.play(word.id) }) {
+                                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Escuchar la palabra",
+                                            tint = Color.White, modifier = Modifier.size(if (listening) 26.dp else 17.dp))
                                     }
                                 }
                             }
+                            val clue = currentQuestion.context?.takeIf { it.isNotBlank() }
+                                ?: "Esta palabra es del tema «${lesson.categoryTitle}». Si necesitas una pista, abre las tarjetas del nivel."
+                            Text(
+                                listOfNotNull(clue, word.note?.takeIf { it.isNotBlank() }).joinToString("\n"),
+                                Modifier.fillMaxWidth().background(Brand.lavender.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                color = Brand.purpleText, fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp, textAlign = TextAlign.Center
+                            )
                             currentQuestion.options.forEach { option ->
                                 val state = when {
                                     !checked && selected == option -> OptionState.SELECTED
@@ -282,21 +293,20 @@ fun LessonMiniGamesScreen(lesson: Lesson, vm: YuhmuViewModel, onClose: () -> Uni
                     }
                 }
                 LessonMiniGame.PRONOUNCE -> Column(
-                    Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 18.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     PracticeContext(word.context?.takeIf { it.isNotBlank() } ?: "Practica cómo se dice «${word.spanish}» en Yhụmụ.", word.note)
-                    Text("Escucha y repite", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink)
-                    PracticePrompt(word.yuhmu, mood, character) {
-                        if (vm.audio.hasAudio(word.id)) {
-                            ChunkyCircle(46.dp, Brand.purpleMid, Brand.purpleMidDark, onClick = { vm.audio.play(word.id) }) {
-                                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Reproducir pronunciación", tint = Color.White)
-                            }
+                    LearningIllustration(word, size = 72.dp)
+                    Text(word.yuhmu, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
+                        color = if (checked && wasCorrect) Brand.successText else Brand.purpleText)
+                    Text(word.spanish, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Brand.ink, textAlign = TextAlign.Center)
+                    if (vm.audio.hasAudio(word.id)) {
+                        ChunkyCircle(48.dp, Brand.gold, Brand.goldDark, onClick = { vm.audio.play(word.id) }) {
+                            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Reproducir pronunciación",
+                                tint = Color.White, modifier = Modifier.size(20.dp))
                         }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        LearningIllustration(word, size = 54.dp)
-                        Text(word.spanish, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Brand.ink)
                     }
                     key(gameIndex, pronunciationRetry) {
                         PronunciationPractice(

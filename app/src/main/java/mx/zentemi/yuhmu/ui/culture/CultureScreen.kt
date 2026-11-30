@@ -11,8 +11,6 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import mx.zentemi.yuhmu.ui.components.*
 import mx.zentemi.yuhmu.ui.theme.Brand
-import mx.zentemi.yuhmu.viewmodel.YuhmuViewModel
 
 private data class CultureSection(val title: String, val icon: ImageVector, val color: Color, val body: String)
 
@@ -52,9 +49,8 @@ private val SECTIONS = listOf(
 )
 
 @Composable
-fun CultureScreen(vm: YuhmuViewModel, bottomBar: @Composable () -> Unit, onOpenDictionary: () -> Unit) {
-    val progress by vm.progress.collectAsState()
-    YuhmuScaffold("Cultura", bottomBar = bottomBar, progress = progress) { padding ->
+fun CultureScreen(bottomBar: @Composable () -> Unit, onOpenDictionary: () -> Unit) {
+    YuhmuScaffold("Cultura", bottomBar = bottomBar) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

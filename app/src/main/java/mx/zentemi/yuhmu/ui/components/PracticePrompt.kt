@@ -12,19 +12,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import mx.zentemi.yuhmu.model.AppCharacter
 import mx.zentemi.yuhmu.ui.theme.Brand
 
 @Composable
 internal fun PracticePrompt(
     text: String,
     mood: Mood,
-    character: AppCharacter = AppCharacter.RABBIT,
     isInstruction: Boolean = false,
     action: (@Composable () -> Unit)? = null
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Mascot(size = 88.dp, mood = mood, character = character)
+        Mascot(size = 88.dp, mood = mood)
         val shape = RoundedCornerShape(18.dp)
         Row(
             Modifier.weight(1f).background(Brand.surface, shape).border(2.dp, Brand.lavender, shape).padding(14.dp),

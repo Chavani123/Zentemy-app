@@ -4,6 +4,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -22,12 +32,15 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import mx.zentemi.yuhmu.util.LocalAppLanguage
 import mx.zentemi.yuhmu.util.tr
 import androidx.navigation.NavController
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -36,6 +49,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import mx.zentemi.yuhmu.model.User
+import mx.zentemi.yuhmu.data.avatarCharacter
+import mx.zentemi.yuhmu.ui.components.LocalSessionCharacter
+import mx.zentemi.yuhmu.ui.components.SessionStatsBar
 import mx.zentemi.yuhmu.ui.auth.LoginScreen
 import mx.zentemi.yuhmu.ui.auth.CloudRecoveryScreen
 import mx.zentemi.yuhmu.ui.auth.RecoverScreen
@@ -121,13 +137,15 @@ private fun YuhmuRoot(updateSystemBars: (Boolean) -> Unit) {
                 }
             }
 
-            when (val s = state) {
-                AuthState.Loading -> SplashScreen()
-                AuthState.LoggedOut -> AuthFlow(auth)
-                is AuthState.LoggedIn -> {
-                    val code = recoveryCode
-                    if (code != null) RecoveryCodeScreen(code) { auth.dismissRecoveryCode() }
-                    else MainFlow(s.user, auth, vm)
+            Box(Modifier.fillMaxSize().background(Brand.bg)) {
+                when (val s = state) {
+                    AuthState.Loading -> SplashScreen()
+                    AuthState.LoggedOut -> AuthFlow(auth)
+                    is AuthState.LoggedIn -> {
+                        val code = recoveryCode
+                        if (code != null) RecoveryCodeScreen(code) { auth.dismissRecoveryCode() }
+                        else MainFlow(s.user, auth, vm)
+                    }
                 }
             }
         }
@@ -137,7 +155,7 @@ private fun YuhmuRoot(updateSystemBars: (Boolean) -> Unit) {
 @Composable
 private fun AuthFlow(auth: AuthViewModel) {
     val nav = rememberNavController()
-    NavHost(navController = nav, startDestination = Routes.WELCOME) {
+    ZentemiNavHost(nav, Routes.WELCOME) {
         composable(Routes.WELCOME) {
             WelcomeScreen(
                 onStart = { nav.navigate(Routes.REGISTER) },
@@ -168,8 +186,29 @@ private fun AuthFlow(auth: AuthViewModel) {
 @Composable
 private fun MainFlow(user: User, auth: AuthViewModel, vm: YuhmuViewModel) {
     val nav = rememberNavController()
+    val progress by vm.progress.collectAsStateWithLifecycle()
+    val entry by nav.currentBackStackEntryAsState()
+    val currentRoute = entry?.destination?.route ?: Routes.HOME
 
-    NavHost(navController = nav, startDestination = Routes.HOME) {
+    CompositionLocalProvider(LocalSessionCharacter provides progress.avatarCharacter()) {
+        Column(Modifier.fillMaxSize().background(Brand.bg).statusBarsPadding()) {
+            if (TABS.any { it.route == currentRoute }) {
+                SessionStatsBar(progress)
+            }
+            MainNavigation(nav, user, auth, vm, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun MainNavigation(
+    nav: NavHostController,
+    user: User,
+    auth: AuthViewModel,
+    vm: YuhmuViewModel,
+    modifier: Modifier,
+) {
+    ZentemiNavHost(nav, Routes.HOME, modifier) {
         composable(Routes.HOME) {
             HomeScreen(
                 vm = vm,
@@ -210,7 +249,6 @@ private fun MainFlow(user: User, auth: AuthViewModel, vm: YuhmuViewModel) {
         }
         composable(Routes.CULTURE) {
             CultureScreen(
-                vm = vm,
                 bottomBar = { MainBottomBar(nav) },
                 onOpenDictionary = { nav.navigate(Routes.DICTIONARY) }
             )
@@ -259,6 +297,25 @@ private fun MainFlow(user: User, auth: AuthViewModel, vm: YuhmuViewModel) {
             )
         }
     }
+}
+
+@Composable
+private fun ZentemiNavHost(
+    nav: NavHostController,
+    startDestination: String,
+    modifier: Modifier = Modifier,
+    builder: NavGraphBuilder.() -> Unit,
+) {
+    NavHost(
+        navController = nav,
+        startDestination = startDestination,
+        modifier = modifier.fillMaxSize().background(Brand.bg),
+        enterTransition = { fadeIn(tween(200)) },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { fadeOut(tween(175)) },
+        builder = builder,
+    )
 }
 
 private data class Tab(val route: String, val labelKey: String, val icon: ImageVector)

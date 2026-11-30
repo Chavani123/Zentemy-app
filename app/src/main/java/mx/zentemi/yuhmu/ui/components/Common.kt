@@ -258,30 +258,24 @@ private fun StatItem(icon: ImageVector, label: String, value: String, modifier: 
     }
 }
 
-/** Contenedor de las pestañas principales: barra superior con racha, puntos y nivel. */
+/** Barra fija de las pantallas de una sesión. */
+@Composable
+fun SessionStatsBar(progress: UserProgress) {
+    StatsBar(progress.currentStreak(), progress.points, progress.coins, progress.level())
+    HorizontalDivider(color = Brand.lavender, thickness = 2.dp)
+}
+
 @Composable
 fun TabScaffold(
-    progress: UserProgress,
     bottomBar: @Composable () -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(Brand.bgBrush)) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                Surface(color = Color.Transparent) {
-                    Column(Modifier.statusBarsPadding()) {
-                        StatsBar(
-                            progress.currentStreak(), progress.points, progress.coins, progress.level(),
-                        )
-                        HorizontalDivider(color = Brand.lavender, thickness = 2.dp)
-                    }
-                }
-            },
-            bottomBar = bottomBar,
-            content = content,
-        )
-    }
+    Scaffold(
+        modifier = Modifier.fillMaxSize().background(Brand.bgBrush),
+        containerColor = Color.Transparent,
+        bottomBar = bottomBar,
+        content = content,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -290,7 +284,7 @@ fun YuhmuScaffold(
     title: String,
     onBack: (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {},
-    progress: UserProgress? = null,
+    centeredTitle: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(Brand.bgBrush)) {
@@ -298,24 +292,30 @@ fun YuhmuScaffold(
             containerColor = Color.Transparent,
             topBar = {
                 Column {
-                    TopAppBar(
-                        title = { Text(title, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        navigationIcon = {
-                            onBack?.let { back ->
-                                IconButton(onClick = back) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
-                                }
+                    val navigationIcon: @Composable () -> Unit = {
+                        onBack?.let { back ->
+                            IconButton(onClick = back) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
                             }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            titleContentColor = Brand.purpleText,
-                            navigationIconContentColor = Brand.purpleText,
-                        ),
+                        }
+                    }
+                    val colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        titleContentColor = Brand.purpleText,
+                        navigationIconContentColor = Brand.purpleText,
                     )
-                    progress?.let {
-                        StatsBar(it.currentStreak(), it.points, it.coins, it.level())
-                        HorizontalDivider(color = Brand.lavender, thickness = 2.dp)
+                    if (centeredTitle) {
+                        CenterAlignedTopAppBar(
+                            title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            navigationIcon = navigationIcon,
+                            colors = colors,
+                        )
+                    } else {
+                        TopAppBar(
+                            title = { Text(title, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            navigationIcon = navigationIcon,
+                            colors = colors,
+                        )
                     }
                 }
             },

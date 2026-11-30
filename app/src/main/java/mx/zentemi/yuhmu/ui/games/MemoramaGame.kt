@@ -38,8 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import mx.zentemi.yuhmu.data.avatarCharacter
-import mx.zentemi.yuhmu.model.AppCharacter
 import mx.zentemi.yuhmu.model.ChallengeResult
 import mx.zentemi.yuhmu.model.Word
 import mx.zentemi.yuhmu.ui.components.*
@@ -123,7 +121,7 @@ private fun DifficultyPicker(
         Color(0xFFFF6B9D) to Color(0xFFD94F7C)
     )
     Column(
-        modifier.fillMaxSize().padding(20.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -168,7 +166,7 @@ private fun Level(title: String, sub: String, face: Color, edge: Color, complete
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Bolt, null, tint = Color.White, modifier = Modifier.size(28.dp))
+            Icon(Icons.Filled.Bolt, null, tint = Color.White, modifier = Modifier.size(24.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
@@ -292,9 +290,8 @@ private fun Board(
     }
 
     Column(modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val character = if (practiceOnly) vm.progress.collectAsState().value.avatarCharacter() else AppCharacter.RABBIT
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Mascot(size = 62.dp, mood = mood, character = character)
+            Mascot(size = 62.dp, mood = mood)
             Text(
                 message, Modifier.weight(1f).background(Brand.surface, RoundedCornerShape(16.dp))
                     .border(2.dp, Brand.lavender, RoundedCornerShape(16.dp)).padding(12.dp),
@@ -310,6 +307,7 @@ private fun Board(
         ChunkyProgress(matchedPairs.toFloat() / total.coerceAtLeast(1), color = Brand.green, height = 10.dp)
         LazyVerticalGrid(
             columns = GridCells.Fixed(cols),
+            contentPadding = PaddingValues(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.weight(1f)

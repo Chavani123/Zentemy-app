@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,12 +29,14 @@ import mx.zentemi.yuhmu.ui.theme.Brand
 
 enum class Mood { HAPPY, SAD, CHEER }
 
+internal val LocalSessionCharacter = compositionLocalOf { AppCharacter.JAR }
+
 /** Mascotas / Personajes oficiales de Yhụmụ Zentemi: Muestra el avatar del personaje en su insignia circular con sus colores e ilustraciones intactas. */
 @Composable
 fun Mascot(
     size: Dp = 96.dp,
     mood: Mood = Mood.HAPPY,
-    character: AppCharacter = AppCharacter.RABBIT,
+    character: AppCharacter = LocalSessionCharacter.current,
     animate: Boolean = true,
     modifier: Modifier = Modifier
 ) {

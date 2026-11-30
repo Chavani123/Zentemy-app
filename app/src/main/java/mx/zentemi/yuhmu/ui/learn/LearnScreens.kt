@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -104,7 +106,7 @@ fun HomeScreen(
         }
     }
 
-    TabScaffold(progress, bottomBar) { padding ->
+    TabScaffold(bottomBar) { padding ->
       Box(Modifier.padding(padding).fillMaxSize()) {
         LearningPathBackdrop(Modifier.matchParentSize())
         LazyColumn(
@@ -137,7 +139,10 @@ fun HomeScreen(
                 val (color, edge) = SECTION_COLORS[ci % SECTION_COLORS.size]
                 val sectionLessons = vm.content.lessonsIn(category)
                 val sectionSkipTarget = if (ci < categories.lastIndex) sectionLessons.firstOrNull { it.id in unlocked && it.id !in progress.attemptedLessons && it.id !in completed && it.id !in skipped } else null
-                if (category.id == "numeros") item(key = "number_system") { NumberSystemCard() }
+                if (category.id == "numeros") item(key = "number_system") {
+                    NumberSystemCard()
+                    Spacer(Modifier.height(8.dp))
+                }
                 item(key = "header_${category.id}") {
                     UnitHeader(ci + 1, category.title, category.words.size, categoryIcon(category.icon), color, edge,
                         onSkip = sectionSkipTarget?.let { target -> {
@@ -176,13 +181,18 @@ fun HomeScreen(
             title = { Text(lesson.title, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText) },
             text = {
                 Text(
-                    "${lesson.words.size} palabras para aprender. Puedes entrar y practicar ahora, o saltar esta unidad para desbloquear la siguiente.",
+                    if (alreadyCompleted) "Ya se cursó este nivel, ¿deseas continuar?"
+                    else "${lesson.words.size} palabras para aprender. Puedes entrar y practicar ahora, o saltar esta unidad para desbloquear la siguiente.",
                     color = Brand.ink
                 )
             },
             confirmButton = {
                 TextButton(onClick = { selectedLesson = null; onOpenLesson(lesson.id) }) {
-                    Text(if (alreadyCompleted || alreadySkipped) "Practicar" else "Comenzar", color = Brand.purpleText, fontWeight = FontWeight.Bold)
+                    Text(when {
+                        alreadyCompleted -> "Continuar"
+                        alreadySkipped -> "Retomar"
+                        else -> "Comenzar"
+                    }, color = Brand.purpleText, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -261,11 +271,25 @@ private fun UnitHeader(number: Int, title: String, words: Int, icon: ImageVector
             Text("SECCIÓN $number · $words PALABRAS", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White.copy(alpha = 0.8f), letterSpacing = 0.8.sp)
             Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
         }
-        Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+        if (onSkip != null) {
+            Spacer(Modifier.width(8.dp))
+            Column(
+                Modifier.heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.18f))
+                    .clickable(onClick = onSkip)
+                    .semantics { contentDescription = "Saltar la sección $number" }
+                    .padding(7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
+            ) {
+                Icon(Icons.Filled.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Text("Saltar sección", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+            }
         }
-        if (onSkip != null) IconButton(onClick = onSkip) {
-            Icon(Icons.Filled.SkipNext, contentDescription = "Saltar sección", tint = Color.White)
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
         }
     }
     }
@@ -306,15 +330,15 @@ private fun PathNode(index: Int, state: NodeState, stars: Int, color: Color, edg
                     NodeState.SKIPPED -> "Repasar lección omitida ${index + 1}"
                 },
                 tint = if (state == NodeState.LOCKED) Brand.gray else if (state == NodeState.SKIPPED) Brand.purpleText else Color.White,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(32.dp)
             )
         }
         if (state == NodeState.DONE && stars > 0) {
-            Row(Modifier.padding(top = 4.dp)) {
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 repeat(3) { i ->
                     Icon(
                         if (i < stars) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        contentDescription = null, tint = Brand.gold, modifier = Modifier.size(16.dp)
+                        contentDescription = null, tint = Brand.gold, modifier = Modifier.size(14.dp)
                     )
                 }
             }

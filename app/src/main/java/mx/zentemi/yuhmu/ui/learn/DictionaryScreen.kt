@@ -51,7 +51,7 @@ fun DictionaryScreen(vm: YuhmuViewModel, bottomBar: @Composable () -> Unit) {
         }
     }
 
-    YuhmuScaffold("Diccionario", bottomBar = bottomBar, progress = vm.progress.collectAsState().value) { padding ->
+    YuhmuScaffold("Diccionario", bottomBar = bottomBar) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp)

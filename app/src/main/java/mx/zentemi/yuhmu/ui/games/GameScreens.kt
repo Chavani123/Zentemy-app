@@ -52,7 +52,7 @@ fun GamesScreen(
     bottomBar: @Composable () -> Unit
 ) {
     val progress by vm.progress.collectAsState()
-    TabScaffold(progress, bottomBar) { padding ->
+    TabScaffold(bottomBar) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -61,9 +61,10 @@ fun GamesScreen(
                 Mascot(size = 70.dp, mood = Mood.CHEER, character = progress.avatarCharacter())
                 Column {
                     Text("¡Hora de jugar!", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
-                    Text("Practica, descubre y gana puntos", fontSize = 14.sp, color = Brand.gray)
+                    Text("Practica, descubre y gana XP y monedas", fontSize = 14.sp, color = Brand.gray)
                 }
             }
+            StoriesRow(progress.storiesDone, onOpenStory)
             GameCard(Icons.Filled.GridView, "Memorama", "Encuentra las parejas Yuhmu – Español", Brand.purpleMid, Brand.purpleMidDark) { onPick("memorama") }
             GameCard(Icons.Filled.Mic, "Escucha y pronuncia", "Practica con las grabaciones a tu ritmo", Color(0xFF1FA89A), Color(0xFF17847A)) { onPick("speak") }
             GameCard(Icons.Filled.LibraryMusic, "Biblioteca de audios", "Explora las grabaciones por tema y escúchalas", Brand.purple, Brand.purpleDark, onOpenAudioLibrary)
@@ -72,7 +73,6 @@ fun GamesScreen(
             Text("Otras actividades", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText)
             DailyChallengeCard(done = progress.dailyDone(), onClick = onOpenDaily)
             GameCard(Icons.Filled.Calculate, "Números en Yhụmụ", "Aprende a contar y avanza por sus niveles", Brand.orange, Color(0xFFD97A00), onOpenNumbers)
-            StoriesRow(progress.storiesDone, onOpenStory)
         }
     }
 }
@@ -85,7 +85,7 @@ private fun GameCard(icon: ImageVector, title: String, subtitle: String, face: C
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Box(Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
@@ -103,7 +103,7 @@ fun GameSetupScreen(kind: String, vm: YuhmuViewModel, onBack: () -> Unit, onPick
         "memorama" -> false // En Memorama el avance se muestra por dificultad, no por tema.
         else -> "${kind}:$categoryId" in progress.completedGameSections
     }
-    YuhmuScaffold(when (kind) { "memorama" -> "Memorama"; "speak" -> "Repite la palabra"; else -> "Retos de vocabulario" }, onBack = onBack, progress = progress) { padding ->
+    YuhmuScaffold(when (kind) { "memorama" -> "Memorama"; "speak" -> "Escucha y pronuncia"; else -> "Retos de vocabulario" }, onBack = onBack, centeredTitle = true) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -153,7 +153,7 @@ fun GameScreen(kind: String, category: String, vm: YuhmuViewModel, onBack: () ->
                 alreadyCompleted = sectionId in progress.completedGameSections)
         }
         "memorama" -> {
-            YuhmuScaffold("Memorama", onBack = onBack, progress = progress) { padding ->
+            YuhmuScaffold("Memorama", onBack = onBack, centeredTitle = true) { padding ->
                 MemoramaScreen(words, vm, onClose = onBack, modifier = Modifier.padding(padding).fillMaxSize(),
                     completionPrefix = "memorama:$category")
             }
@@ -185,7 +185,6 @@ fun GameScreen(kind: String, category: String, vm: YuhmuViewModel, onBack: () ->
 /** Biblioteca de grabaciones; se accede desde Juegos, no desde el diccionario. */
 @Composable
 fun AudioLibraryScreen(vm: YuhmuViewModel, onBack: () -> Unit) {
-    val progress by vm.progress.collectAsState()
     var query by remember { mutableStateOf("") }
     val recordings = remember { vm.audio.getCatalog() }
     val filtered = remember(recordings, query) {
@@ -197,7 +196,7 @@ fun AudioLibraryScreen(vm: YuhmuViewModel, onBack: () -> Unit) {
         }
     }
 
-    YuhmuScaffold("Biblioteca de audios", onBack = onBack, progress = progress) { padding ->
+    YuhmuScaffold("Biblioteca de audios", onBack = onBack, centeredTitle = true) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -209,10 +208,17 @@ fun AudioLibraryScreen(vm: YuhmuViewModel, onBack: () -> Unit) {
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Brand.purpleText) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Filled.Cancel, contentDescription = "Borrar búsqueda", tint = Brand.grayEdge)
+                        }
+                    }
+                },
                 placeholder = { Text("Busca una palabra o categoría") }
             )
             Text(
-                "${filtered.size} grabaciones · disponibles sin conexión",
+                "Para ver el significado, consulta Cultura > Diccionario.",
                 Modifier.padding(horizontal = 18.dp),
                 fontSize = 12.sp,
                 color = Brand.gray
@@ -252,7 +258,7 @@ private fun AudioRecordingRow(recording: AudioCatalogItem, vm: YuhmuViewModel) {
             Modifier.size(46.dp).clip(CircleShape).background(Brand.lavender),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = Brand.purpleText, modifier = Modifier.size(26.dp))
+            Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = Brand.purpleText, modifier = Modifier.size(22.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(recording.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Brand.ink)
@@ -288,7 +294,7 @@ fun NumberLessonsScreen(
         }
     }
 
-    YuhmuScaffold("Números en Yhụmụ", onBack = onBack, progress = progress) { padding ->
+    YuhmuScaffold("Números en Yhụmụ", onBack = onBack, centeredTitle = true) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -324,7 +330,8 @@ fun NumberLessonsScreen(
                                 else -> Icons.Filled.Lock
                             },
                             contentDescription = null,
-                            tint = when { isSkipped -> Brand.purpleText; !isUnlocked -> Brand.gray; else -> Color.White }
+                            tint = when { isSkipped -> Brand.purpleText; !isUnlocked && !isDone -> Brand.gray; else -> Brand.surface },
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -348,10 +355,14 @@ fun NumberLessonsScreen(
         AlertDialog(
             onDismissRequest = { selectedLesson = null },
             title = { Text(lesson.title, fontWeight = FontWeight.ExtraBold, color = Brand.purpleText) },
-            text = { Text("Puedes comenzar esta unidad o saltarla para desbloquear el siguiente nivel.", color = Brand.ink) },
+            text = { Text(if (alreadyCompleted) "Ya se cursó este nivel, ¿deseas continuar?" else "Puedes comenzar esta unidad o saltarla para desbloquear el siguiente nivel.", color = Brand.ink) },
             confirmButton = {
                 TextButton(onClick = { selectedLesson = null; onOpenLesson(lesson.id) }) {
-                    Text(if (alreadyCompleted || alreadySkipped) "Practicar" else "Comenzar", color = Brand.purpleText, fontWeight = FontWeight.Bold)
+                    Text(when {
+                        alreadyCompleted -> "Continuar"
+                        alreadySkipped -> "Retomar"
+                        else -> "Comenzar"
+                    }, color = Brand.purpleText, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {

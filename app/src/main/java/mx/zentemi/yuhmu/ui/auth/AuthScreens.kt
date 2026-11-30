@@ -33,7 +33,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import mx.zentemi.yuhmu.model.AVATARS
+import mx.zentemi.yuhmu.model.AppCharacter
 import mx.zentemi.yuhmu.security.Validators
 import mx.zentemi.yuhmu.ui.components.*
 import mx.zentemi.yuhmu.ui.theme.Brand
@@ -269,7 +269,6 @@ internal fun RegisterScreen(
 ) {
     var username by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
-    var avatar by remember { mutableStateOf(AVATARS.first()) }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var reviewing by remember { mutableStateOf(false) }
@@ -296,7 +295,7 @@ internal fun RegisterScreen(
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { ErrorBanner(it) }
             ChunkyButton("Crear cuenta", enabled = accepted && !busy) {
-                onRegister(username, displayName, avatar, password)
+                onRegister(username, displayName, AppCharacter.JAR.id, password)
             }
         }
         return
@@ -306,40 +305,9 @@ internal fun RegisterScreen(
         TextButton(onClick = { showPrivacy = true }) {
             Text(LegalDocument.PRIVACY.title, color = Brand.purpleText)
         }
-        Text("Elige tu personaje", fontWeight = FontWeight.Bold, color = Brand.ink)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            mx.zentemi.yuhmu.model.AppCharacter.entries.forEach { ch ->
-                val isSelected = ch.id == avatar
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(if (isSelected) Brand.lavender else Brand.surface)
-                        .border(2.dp, if (isSelected) Brand.purpleMid else Brand.grayLight, RoundedCornerShape(18.dp))
-                        .clickable { avatar = ch.id }
-                        .padding(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .border(1.5.dp, if (isSelected) Brand.purpleMid else Brand.grayEdge, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        androidx.compose.foundation.Image(
-                            painter = androidx.compose.ui.res.painterResource(id = ch.drawableRes),
-                            contentDescription = ch.characterName,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                                .background(Color.White)
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(ch.characterName.split(" ").first(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Brand.purpleText)
-                }
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Mascot(size = 50.dp, animate = false)
+            Text("Tu primer personaje es el Jarrito Yhụmụ.", fontWeight = FontWeight.Bold, color = Brand.ink)
         }
         YuhmuTextField(displayName, { displayName = it }, "¿Cómo te llamamos?", leading = Icons.Filled.Face, maxLength = 20)
         YuhmuTextField(username, { username = it.filter { c -> c.isLetterOrDigit() || c == '_' } }, "Nombre de usuario", leading = Icons.Filled.AlternateEmail, maxLength = 20)

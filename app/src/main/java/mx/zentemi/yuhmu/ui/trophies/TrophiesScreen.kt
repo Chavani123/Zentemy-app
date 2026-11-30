@@ -55,7 +55,7 @@ internal fun achievementTitle(id: String): String =
 fun TrophiesScreen(vm: YuhmuViewModel, bottomBar: @Composable () -> Unit) {
     val progress by vm.progress.collectAsState()
 
-    TabScaffold(progress, bottomBar) { padding ->
+    TabScaffold(bottomBar) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)

@@ -118,9 +118,9 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
         SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag(currentLang.code)).format(Date(user.createdAt))
     }
     LaunchedEffect(user.id) { vm.refreshSyncStatus() }
-    val currentCharacter = remember(progress.selectedAvatar) { mx.zentemi.yuhmu.model.AppCharacter.fromId(progress.selectedAvatar) }
+    val currentCharacter = progress.avatarCharacter()
 
-    YuhmuScaffold("nav_profile".tr(), bottomBar = bottomBar, progress = progress) { padding ->
+    YuhmuScaffold("nav_profile".tr(), bottomBar = bottomBar) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -164,7 +164,7 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                 Text("Tus skins. Compra nuevos personajes con Monedas:", fontSize = 13.sp, color = Brand.gray)
                 mx.zentemi.yuhmu.model.AppCharacter.entries.forEach { ch ->
                     val isSelected = ch == currentCharacter
-                    val owned = ch.id in progress.ownedSkins
+                    val owned = progress.canUseCharacter(ch)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -238,9 +238,8 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                                         .clip(RoundedCornerShape(20.dp))
                                         .background(Brand.purpleMid.copy(alpha = 0.12f))
                                         .clickable {
-                                            vm.setAvatar(ch.id)
-                                            auth.updateAvatar(ch.id) { error ->
-                                                skinMessage = error ?: "${ch.characterName} está activo."
+                                            if (vm.setAvatar(ch.id)) {
+                                                skinMessage = "${ch.characterName} está activo."
                                             }
                                         }
                                         .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -260,11 +259,8 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
                                         .clip(RoundedCornerShape(20.dp))
                                         .background(if (canAfford) Brand.orange else Brand.grayLight)
                                         .clickable(enabled = canAfford) {
-                                            if (vm.purchaseSkin(ch)) {
-                                                vm.setAvatar(ch.id)
-                                                auth.updateAvatar(ch.id) { error ->
-                                                    skinMessage = error ?: "${ch.characterName} está activo."
-                                                }
+                                            if (vm.purchaseSkin(ch) && vm.setAvatar(ch.id)) {
+                                                skinMessage = "${ch.characterName} está activo."
                                             } else {
                                                 skinMessage = "Te faltan Monedas para comprar esta skin."
                                             }

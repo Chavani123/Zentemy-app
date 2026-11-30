@@ -117,7 +117,7 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
 
     fun bindUser(user: User) {
         if (userId == user.id) {
-            _progress.value = _progress.value.copy(name = user.displayName, selectedAvatar = user.avatar)
+            _progress.value = _progress.value.copy(name = user.displayName)
             return
         }
         userId = user.id
@@ -134,7 +134,13 @@ class YuhmuViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setAvatar(avatarId: String) = update { it.copy(selectedAvatar = avatarId) }
+    fun setAvatar(avatarId: String): Boolean {
+        val character = mx.zentemi.yuhmu.model.AppCharacter.entries.firstOrNull { it.id == avatarId }
+            ?: return false
+        if (userId == null || !_progress.value.canUseCharacter(character)) return false
+        update { it.copy(selectedAvatar = character.id) }
+        return true
+    }
     fun setDisplayName(name: String) = update { it.copy(name = name) }
 
     fun unbind() {
