@@ -49,7 +49,7 @@ fun GamesScreen(
     onOpenStory: (String) -> Unit,
     onOpenNumbers: () -> Unit,
     onOpenAudioLibrary: () -> Unit,
-    bottomBar: @Composable () -> Unit
+    bottomBar: @Composable () -> Unit,
 ) {
     val progress by vm.progress.collectAsState()
     TabScaffold(bottomBar) { padding ->
@@ -77,12 +77,13 @@ fun GamesScreen(
     }
 }
 
+@Suppress("BoxWithConstraints")
 @Composable
 private fun GameCard(icon: ImageVector, title: String, subtitle: String, face: Color, edge: Color, onClick: () -> Unit) {
     BoxWithConstraints(
         Modifier.fillMaxWidth().chunky(face, edge, radius = 22.dp, depth = 6.dp).clickable(onClick = onClick),
     ) {
-        val compact = maxWidth < 340.dp
+        val compact = this.maxWidth < 340.dp
         Row(
             Modifier.fillMaxWidth().padding(if (compact) 14.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -119,10 +120,10 @@ private fun GameCard(icon: ImageVector, title: String, subtitle: String, face: C
 /** Elegir categoría (o "Todos los temas") antes de jugar. */
 @Composable
 fun GameSetupScreen(kind: String, vm: YuhmuViewModel, onBack: () -> Unit, onPick: (String) -> Unit) {
-    val progress by vm.progress.collectAsState()
+    val completedGameSections = vm.progress.collectAsState().value.completedGameSections
     fun isCompleted(categoryId: String): Boolean = when (kind) {
         "memorama" -> false // En Memorama el avance se muestra por dificultad, no por tema.
-        else -> "${kind}:$categoryId" in progress.completedGameSections
+        else -> "$kind:$categoryId" in completedGameSections
     }
     YuhmuScaffold(when (kind) { "memorama" -> "Memorama"; "speak" -> "Escucha y pronuncia"; else -> "Retos de vocabulario" }, onBack = onBack, centeredTitle = true) { padding ->
         Column(
@@ -170,8 +171,13 @@ fun GameScreen(kind: String, category: String, vm: YuhmuViewModel, onBack: () ->
     when (kind) {
         "speak" -> {
             val sectionId = "speak:$category"
-            SpeakGame(words, vm, onClose = onBack, completionId = sectionId,
-                alreadyCompleted = sectionId in progress.completedGameSections)
+            SpeakGame(
+                words = words,
+                vm = vm,
+                onClose = onBack,
+                completionId = sectionId,
+                alreadyCompleted = sectionId in progress.completedGameSections,
+            )
         }
         "memorama" -> {
             YuhmuScaffold("Memorama", onBack = onBack, centeredTitle = true) { padding ->
@@ -310,7 +316,7 @@ fun NumberLessonsScreen(
     val skipped = progress.skippedLessons
     val unlocked = buildSet {
         lessons.forEachIndexed { index, lesson ->
-            val previousDone = index == 0 || lessons[index - 1].id in completed || lessons[index - 1].id in skipped
+            val previousDone = index == 0 || (lessons[index - 1].id in completed || lessons[index - 1].id in skipped)
             if (previousDone) add(lesson.id)
         }
     }
