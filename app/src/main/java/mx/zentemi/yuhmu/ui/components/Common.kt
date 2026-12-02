@@ -53,11 +53,11 @@ import mx.zentemi.yuhmu.ui.trophies.achievementTitle
 
 /** Tarjeta con superficie y borde de la paleta activa. */
 @Composable
-fun Modifier.card(): Modifier = this
+fun Modifier.card(padding: Dp = 16.dp): Modifier = this
     .shadow(6.dp, RoundedCornerShape(20.dp), ambientColor = Brand.purpleMid, spotColor = Brand.purpleMid)
     .background(Brand.surface, RoundedCornerShape(20.dp))
     .border(2.dp, Brand.lavender, RoundedCornerShape(20.dp))
-    .padding(16.dp)
+    .padding(padding)
 
 /** Caja "3D": cara de color + borde inferior más oscuro (estilo Duolingo). */
 fun Modifier.chunky(face: Color, edge: Color, radius: Dp = 18.dp, depth: Dp = 5.dp): Modifier = this
@@ -122,10 +122,20 @@ fun ChunkyButton(
                 .background(rim, RoundedCornerShape(16.dp)),
         )
         Box(
-            Modifier.fillMaxWidth().height(54.dp).offset(y = dy).background(face, RoundedCornerShape(16.dp)),
+            Modifier.fillMaxWidth().height(54.dp).offset(y = dy).background(face, RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text.uppercase(), color = label, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, letterSpacing = 0.8.sp)
+            Text(
+                text.uppercase(),
+                color = label,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 16.sp,
+                letterSpacing = 0.8.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -144,7 +154,7 @@ fun ChunkyCircle(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val depth = 7.dp
-    val dy by animateDpAsState(if (pressed) depth else 0.dp, label = "circle")
+    val dy by animateDpAsState(if (pressed && enabled) depth else 0.dp, label = "circle")
     Box(
         modifier = modifier
             .size(size, size + depth)
@@ -211,57 +221,51 @@ fun ChunkyProgress(
 
 @Composable
 fun StatsBar(streak: Int, points: Int, coins: Int, level: Int, modifier: Modifier = Modifier) {
-    val stats = listOf(
-        Triple(Icons.Filled.LocalFireDepartment, "Racha", streak.toString()),
-        Triple(Icons.Filled.Star, "XP", points.toString()),
-        Triple(Icons.Filled.Paid, "Monedas", coins.toString()),
-        Triple(Icons.Filled.Shield, "Nivel", level.toString()),
-    )
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        stats.forEach { (icon, label, value) ->
-            StatItem(icon, label, value, Modifier.weight(1f))
-        }
+        StatItem(Icons.Filled.LocalFireDepartment, streak.toString(), Brand.orange, Modifier.weight(0.7f))
+        StatItem(Icons.Filled.Star, "$points XP", Brand.goldDark, Modifier.weight(1f))
+        StatItem(Icons.Filled.Paid, "$coins Monedas", Brand.orange, Modifier.weight(1.3f))
+        StatItem(Icons.Filled.Shield, "Nv. $level", Brand.purpleMid, Modifier.weight(0.9f))
     }
 }
 
 @Composable
-private fun StatItem(icon: ImageVector, label: String, value: String, modifier: Modifier) {
-    val color = when (label) {
-        "Racha" -> Brand.orange
-        "XP" -> Brand.goldDark
-        "Monedas" -> Brand.orange
-        else -> Brand.purpleMid
-    }
-    Column(
+private fun StatItem(icon: ImageVector, text: String, color: Color, modifier: Modifier) {
+    Row(
         modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .heightIn(min = 34.dp)
+            .clip(CircleShape)
             .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 4.dp, vertical = 5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-            Text(value, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, color = Brand.gray, maxLines = 1)
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(15.dp))
+        Text(
+            text,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 11.sp,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 /** Barra fija de las pantallas de una sesión. */
 @Composable
 fun SessionStatsBar(progress: UserProgress) {
-    StatsBar(progress.currentStreak(), progress.points, progress.coins, progress.level())
+    StatsBar(
+        progress.currentStreak(),
+        progress.points,
+        progress.coins,
+        progress.level(),
+        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+    )
     HorizontalDivider(color = Brand.lavender, thickness = 2.dp)
 }
 

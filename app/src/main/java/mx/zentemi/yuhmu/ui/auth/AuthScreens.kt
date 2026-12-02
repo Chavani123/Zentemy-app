@@ -2,6 +2,7 @@ package mx.zentemi.yuhmu.ui.auth
 
 import androidx.activity.compose.BackHandler
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,7 +24,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import mx.zentemi.yuhmu.R
 import mx.zentemi.yuhmu.model.AppCharacter
 import mx.zentemi.yuhmu.security.Validators
 import mx.zentemi.yuhmu.ui.components.*
@@ -165,10 +169,19 @@ private fun AuthScaffold(title: String, onBack: () -> Unit, content: @Composable
 @Composable
 fun SplashScreen() {
     Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Brand.purple, Brand.purpleMid))),
-        contentAlignment = Alignment.Center
+        Modifier.fillMaxSize().background(Color(0xFFE8DAFC)),
+        contentAlignment = Alignment.Center,
     ) {
-        Mascot(size = 130.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Image(
+                painter = painterResource(R.drawable.launch_logo),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(176.dp).clip(RoundedCornerShape(34.dp)),
+            )
+            Text("Zentemi", color = Brand.purple, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+            CircularProgressIndicator(color = Brand.purple, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+        }
     }
 }
 

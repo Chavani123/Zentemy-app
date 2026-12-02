@@ -145,10 +145,19 @@ fun ProfileScreen(user: User, auth: AuthViewModel, vm: YuhmuViewModel, bottomBar
             Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Personalización de personaje", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Brand.ink)
+                    Text(
+                        "Personalización de personaje",
+                        modifier = Modifier.weight(1f),
+                        fontSize = 17.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Brand.ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),

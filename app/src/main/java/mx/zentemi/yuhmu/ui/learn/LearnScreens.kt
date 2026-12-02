@@ -261,89 +261,113 @@ private fun Greeting(progress: UserProgress) {
 
 @Composable
 private fun UnitHeader(number: Int, title: String, words: Int, icon: ImageVector, color: Color, edge: Color, onSkip: (() -> Unit)? = null) {
-    Box(Modifier.fillMaxWidth().chunky(color, edge, radius = 22.dp).clip(RoundedCornerShape(22.dp))) {
-    androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-        drawCircle(Color.White.copy(alpha = 0.10f), 90.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width * 0.9f, 0f))
-        drawCircle(Color.White.copy(alpha = 0.08f), 50.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width * 0.62f, size.height))
-    }
-    Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("SECCIÓN $number · $words PALABRAS", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White.copy(alpha = 0.8f), letterSpacing = 0.8.sp)
-            Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+    BoxWithConstraints(Modifier.fillMaxWidth().chunky(color, edge, radius = 22.dp).clip(RoundedCornerShape(22.dp))) {
+        val compact = maxWidth < 330.dp
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            drawCircle(Color.White.copy(alpha = 0.10f), 90.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width * 0.9f, 0f))
+            drawCircle(Color.White.copy(alpha = 0.08f), 50.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width * 0.62f, size.height))
         }
-        if (onSkip != null) {
-            Spacer(Modifier.width(8.dp))
-            Column(
-                Modifier.heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .clickable(onClick = onSkip)
-                    .semantics { contentDescription = "Saltar la sección $number" }
-                    .padding(7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
-            ) {
-                Icon(Icons.Filled.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                Text("Saltar sección", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = if (compact) 14.dp else 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "SECCIÓN $number · $words PALABRAS",
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White.copy(alpha = 0.82f),
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Text(
+                    title,
+                    fontSize = if (compact) 19.sp else 22.sp,
+                    lineHeight = if (compact) 22.sp else 25.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+            if (onSkip != null) {
+                Spacer(Modifier.width(8.dp))
+                Column(
+                    Modifier.heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .clickable(onClick = onSkip)
+                        .semantics { contentDescription = "Saltar la sección $number" }
+                        .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                ) {
+                    Icon(Icons.Filled.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text(if (compact) "Saltar" else "Saltar sección", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1)
+                }
+            }
+            if (!compact || onSkip == null) {
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-        }
-    }
     }
 }
 
 @Composable
 private fun PathNode(index: Int, state: NodeState, stars: Int, color: Color, edge: Color, onClick: () -> Unit) {
     Column(
-        Modifier.offset(x = ZIGZAG[index % ZIGZAG.size].dp).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (state == NodeState.CURRENT) StartBubble()
-        val face = when (state) {
-            NodeState.LOCKED -> Brand.grayLight
-            NodeState.CURRENT -> color
-            NodeState.DONE -> Brand.gold
-            NodeState.SKIPPED -> Brand.lavender
-        }
-        val rim = when (state) {
-            NodeState.LOCKED -> Brand.grayEdge
-            NodeState.CURRENT -> edge
-            NodeState.DONE -> Brand.goldDark
-            NodeState.SKIPPED -> Brand.purpleMid
-        }
-        val icon = when (state) {
-            NodeState.LOCKED -> Icons.Filled.Lock
-            NodeState.CURRENT -> Icons.Filled.PlayArrow
-            NodeState.DONE -> Icons.Filled.Check
-            NodeState.SKIPPED -> Icons.Filled.SkipNext
-        }
-        ChunkyCircle(size = 76.dp, face = face, rim = rim, enabled = state != NodeState.LOCKED, onClick = onClick) {
-            Icon(
-                icon,
-                contentDescription = when (state) {
-                    NodeState.LOCKED -> "Lección bloqueada"
-                    NodeState.CURRENT -> "Abrir o saltar lección ${index + 1}"
-                    NodeState.DONE -> "Repasar lección ${index + 1}"
-                    NodeState.SKIPPED -> "Repasar lección omitida ${index + 1}"
-                },
-                tint = if (state == NodeState.LOCKED) Brand.gray else if (state == NodeState.SKIPPED) Brand.purpleText else Color.White,
-                modifier = Modifier.size(32.dp)
-            )
-        }
-        if (state == NodeState.DONE && stars > 0) {
-            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                repeat(3) { i ->
-                    Icon(
-                        if (i < stars) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        contentDescription = null, tint = Brand.gold, modifier = Modifier.size(14.dp)
-                    )
-                }
+        Column(Modifier.offset(x = ZIGZAG[index % ZIGZAG.size].dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (state == NodeState.CURRENT) StartBubble()
+            val face = when (state) {
+                NodeState.LOCKED -> Brand.grayLight
+                NodeState.CURRENT -> color
+                NodeState.DONE -> Brand.gold
+                NodeState.SKIPPED -> Brand.lavender
             }
-        } else if (state == NodeState.SKIPPED) {
-            Text("Saltado", Modifier.padding(top = 3.dp), fontSize = 10.sp, color = Brand.gray, fontWeight = FontWeight.Bold)
+            val rim = when (state) {
+                NodeState.LOCKED -> Brand.grayEdge
+                NodeState.CURRENT -> edge
+                NodeState.DONE -> Brand.goldDark
+                NodeState.SKIPPED -> Brand.purpleMid
+            }
+            val icon = when (state) {
+                NodeState.LOCKED -> Icons.Filled.Lock
+                NodeState.CURRENT -> Icons.Filled.PlayArrow
+                NodeState.DONE -> Icons.Filled.Check
+                NodeState.SKIPPED -> Icons.Filled.SkipNext
+            }
+            ChunkyCircle(size = 76.dp, face = face, rim = rim, enabled = state != NodeState.LOCKED, onClick = onClick) {
+                Icon(
+                    icon,
+                    contentDescription = when (state) {
+                        NodeState.LOCKED -> "Lección bloqueada"
+                        NodeState.CURRENT -> "Abrir o saltar lección ${index + 1}"
+                        NodeState.DONE -> "Repasar lección ${index + 1}"
+                        NodeState.SKIPPED -> "Repasar lección omitida ${index + 1}"
+                    },
+                    tint = if (state == NodeState.LOCKED) Brand.gray else if (state == NodeState.SKIPPED) Brand.purpleText else Color.White,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+            if (state == NodeState.DONE && stars > 0) {
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    repeat(3) { i ->
+                        Icon(
+                            if (i < stars) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = null, tint = Brand.gold, modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            } else if (state == NodeState.SKIPPED) {
+                Text("Saltado", Modifier.padding(top = 3.dp), fontSize = 10.sp, color = Brand.gray, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

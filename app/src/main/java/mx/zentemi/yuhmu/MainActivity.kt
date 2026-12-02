@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Eco
@@ -34,6 +35,9 @@ import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import mx.zentemi.yuhmu.util.LocalAppLanguage
@@ -333,7 +337,7 @@ private fun MainBottomBar(nav: NavController) {
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
 
-    NavigationBar(containerColor = Brand.surface) {
+    NavigationBar(containerColor = Brand.surface, tonalElevation = 0.dp) {
         TABS.forEach { tab ->
             val title = tab.labelKey.tr()
             val selected = current == tab.route || (tab.route == Routes.CULTURE && current == Routes.DICTIONARY)
@@ -348,8 +352,17 @@ private fun MainBottomBar(nav: NavController) {
                         }
                     }
                 },
-                icon = { Icon(tab.icon, contentDescription = title) },
-                label = { Text(title, fontWeight = FontWeight.Bold) },
+                alwaysShowLabel = true,
+                icon = { Icon(tab.icon, contentDescription = title, modifier = Modifier.size(22.dp)) },
+                label = {
+                    Text(
+                        title,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = Brand.purpleText,
                     selectedTextColor = Brand.purpleText,

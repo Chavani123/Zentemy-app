@@ -79,19 +79,40 @@ fun GamesScreen(
 
 @Composable
 private fun GameCard(icon: ImageVector, title: String, subtitle: String, face: Color, edge: Color, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().chunky(face, edge, radius = 22.dp, depth = 6.dp).clickable(onClick = onClick).padding(20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().chunky(face, edge, radius = 22.dp, depth = 6.dp).clickable(onClick = onClick),
     ) {
-        Box(Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+        val compact = maxWidth < 340.dp
+        Row(
+            Modifier.fillMaxWidth().padding(if (compact) 14.dp else 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+        ) {
+            Box(
+                Modifier.size(if (compact) 54.dp else 64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (compact) 27.dp else 30.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    title,
+                    fontSize = if (compact) 18.sp else 20.sp,
+                    lineHeight = if (compact) 21.sp else 23.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 2,
+                )
+                Text(
+                    subtitle,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    color = Color.White.copy(alpha = 0.92f),
+                    maxLines = 3,
+                )
+            }
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-            Text(subtitle, fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f))
-        }
-        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
     }
 }
 
